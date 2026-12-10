@@ -45,16 +45,14 @@ public class Main {
             // Initialize JFrame
             JFrame frame = new JFrame("Sprite Example");
 
-            // Initialize GamePanel to be a dark green
-            GamePanel panel = new GamePanel(Color.decode("#ffff"));
+            GamePanel panel = new GamePanel(Color.WHITE);
 
-            // Add 3 PixelSprites to the GamePanel
+            // Add the player PixelSprite to the GamePanel
             // Courtesy of Veronica Choulga
-            // The first sprite (yellow_ducky) is treated as the player sprite
-            PixelSprite player = new PixelSprite("train_character.png", 400, 100);
+            // The idle sheet is shown while standing still; the move sheet's
+            // frames are cycled while the player is moving.
+            PixelSprite player = new PixelSprite("player_idle.png", "player_move.png", 400, 100);
             panel.addSprite(player);
-            panel.addSprite(new PixelSprite("horse_ducky.png", 400, 400));
-            panel.addSprite(new PixelSprite("yellow_ducky.png", 200, 200));
 
             // Track which arrow keys are currently held down so movement is
             // continuous and not limited by the OS keyboard auto-repeat delay.
@@ -89,9 +87,12 @@ public class Main {
             new Timer(MOVE_INTERVAL, e -> {
                 if (heldKeys.contains(KeyEvent.VK_LEFT)) {
                     player.setX(player.getX() - MOVE_STEP);
+                    // Facing follows the last horizontal movement key pressed
+                    player.setFacingLeft(true);
                 }
                 if (heldKeys.contains(KeyEvent.VK_RIGHT)) {
                     player.setX(player.getX() + MOVE_STEP);
+                    player.setFacingLeft(false);
                 }
 
                 // The bottom-of-screen boundary. The player's y is the top-left

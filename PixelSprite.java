@@ -1,4 +1,5 @@
 import java.awt.*;
+import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
@@ -6,7 +7,10 @@ import javax.imageio.ImageIO;
 
 /**
  * PixelSprite class
- * An example sprite class that reads from a PNG file and has a default animation
+ * A sprite class that reads an idle spritesheet and a movement spritesheet.
+ * The idle image is a single frame shown while the player is standing still;
+ * the movement image stacks its frames vertically and is cycled through while
+ * the player is moving.
  *
  * @author Purdue CS
  * @version April 10, 2026
@@ -14,60 +18,117 @@ import javax.imageio.ImageIO;
 
 class PixelSprite implements Sprite {
 
-    // Basic tracker for animation loop
-    private int animationStep = 0;
+    // Milliseconds each movement frame stays on screen; larger = slower.
+    // Time-based so the speed is independent of how often draw() is called.
+    private static final long MOVE_FRAME_MS = 1000;
+
+    // Single frame shown while the player is not moving
+    private final BufferedImage idleFrame;
+    // Frames sliced from the vertical movement spritesheet (two-frame walk cycle)
+    private final BufferedImage[] moveFrames;
     // x y coordinate
     private double x;
     private double y;
-    // Value to scale by
-    private int scale = 0;
-    // Image to be rendered
-    private BufferedImage image;
+    // Index of the currently displayed movement frame
+    private int frameIndex = 0;
+    // Timestamp (ns) of the last walk-frame advance
+    private long lastFrameTime = 0;
+    // Position from the previous draw, used to detect movement
+    private double lastX;
+    private double lastY;
+    // Horizontal facing: false = facing right (the default), true = facing left.
+    // Set by the movement logic when a horizontal movement key is pressed.
+    private boolean facingLeft = false;
 
     /*
-     * PixelSprite constructor - takes an image filename, reads the image file and stores it.
-     * Sets starting x and y values
+     * Reads an image file and returns it, exiting loudly if the file is missing
      */
-    public PixelSprite(String filename, int x, int y) {
-        this.x = x;
-        this.y = y;
+    private static BufferedImage loadImage(String filename) {
         try {
-            image = ImageIO.read(new File(filename));
+            return ImageIO.read(new File(filename));
         } catch (IOException e) {
             e.printStackTrace();
+            return null;
+        }
+    }
+
+    /*
+     * PixelSprite constructor - takes the idle and movement image filenames,
+     * reads the image files, slices the movement sheet into equal-height frames,
+     * and stores the starting x and y values
+     */
+    public PixelSprite(String idleFilename, String moveFilename, int x, int y) {
+        this.x = x;
+        this.y = y;
+        this.lastX = x;
+        this.lastY = y;
+
+        this.idleFrame = loadImage(idleFilename);
+        BufferedImage moveSheet = loadImage(moveFilename);
+
+        // The movement sheet stacks its frames vertically, so slice it into
+        // strips the same height as one idle frame (one strip per frame).
+        int frameHeight = idleFrame.getHeight();
+        int frameCount = moveSheet.getHeight() / frameHeight;
+        this.moveFrames = new BufferedImage[frameCount];
+        for (int i = 0; i < frameCount; i++) {
+            this.moveFrames[i] = moveSheet.getSubimage(0, i * frameHeight,
+                    moveSheet.getWidth(), frameHeight);
         }
     }
 
     /*
      * Overrides interface draw method
-     * Updates x and y, calculates scale, and performs animation
-     * You can set up scale such that all images are the same size if desired
-     * You can also use multiple images to create animation loops!
-     * You should try out multiple approaches
+     * Plays the two-frame movement animation whenever the position changed
+     * since the last draw, and the single-frame idle animation otherwise.
      */
     @Override
     public void draw(Graphics2D g, double xx, double yy, int frameW, int frameH) {
-        //update x and y
-        this.x = xx;
-        this.y = yy;
+        // A changed position between draws means the player is moving
+        boolean moving = (xx != lastX) || (yy != lastY);
 
-        // Calculate scale factor -> constant can be any value that works for your design
-        this.scale = frameW / 300;
-
-        // Resets animation loop -> you could also have it switch directions! Try out ideas and see what works.
-        if (this.animationStep > (3 * this.scale)) {
-            this.animationStep = 0;
+        BufferedImage current;
+        if (moving) {
+            // Advance the walk cycle only after MOVE_FRAME_MS real time has elapsed
+            long now = System.nanoTime();
+            if (this.lastFrameTime == 0) {
+                this.lastFrameTime = now;
+            }
+            if (now - this.lastFrameTime >= MOVE_FRAME_MS * 1_000_000L) {
+                this.lastFrameTime = now;
+                this.frameIndex = (this.frameIndex + 1) % this.moveFrames.length;
+            }
+            current = this.moveFrames[this.frameIndex];
+        } else {
+            // Standing still: show the idle frame and rewind the walk cycle
+            current = this.idleFrame;
+            this.frameIndex = 0;
+            this.lastFrameTime = 0;
         }
 
-        // Convert to int for draw image and apply animation on the y axis
-        int px = (int) x;
-        int py = (int) y - animationStep * scale;
+        // Convert to int for draw image
+        int px = (int) xx;
+        int py = (int) yy;
 
-        // Draw the image at the x/y location. The image size is defined by width and height
-        g.drawImage(image, px, py, this.image.getWidth(), this.image.getHeight(), null);
+        // Draw the active frame at the x/y location at its native size. When the
+        // player is facing left, mirror the frame horizontally so the default
+        // right-facing art appears to look the other way.
+        if (facingLeft) {
+            Graphics2D flipped = (Graphics2D) g.create();
+            AffineTransform at =
+                    AffineTransform.getTranslateInstance(px + current.getWidth(), py);
+            at.scale(-1, 1);
+            flipped.drawImage(current, at, null);
+            flipped.dispose();
+        } else {
+            g.drawImage(current, px, py, current.getWidth(), current.getHeight(), null);
+        }
 
-        // Increment the animation loop
-        this.animationStep += Math.max(1 * this.scale / 2, 1);
+        // Update remembered position for the next draw
+        this.x = xx;
+        this.y = yy;
+        this.lastX = xx;
+        this.lastY = yy;
     }
 
     // Method to get x value for draw
@@ -97,7 +158,12 @@ class PixelSprite implements Sprite {
     // Method to get the sprite's pixel height (used for bottom-boundary collision)
     @Override
     public int getHeight() {
-        return this.image != null ? this.image.getHeight() : 0;
+        return this.idleFrame != null ? this.idleFrame.getHeight() : 0;
+    }
+
+    // Method to set the horizontal facing. Pass true to mirror the sprite so it
+    // faces left; pass false for the default right-facing orientation.
+    public void setFacingLeft(boolean facingLeft) {
+        this.facingLeft = facingLeft;
     }
 }
-
