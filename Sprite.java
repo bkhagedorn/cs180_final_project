@@ -17,5 +17,13 @@ public interface Sprite {
     double getX();
 
     double getY();
+
+    // Allows inheritors to update their x and y position (e.g. for keyboard movement)
+    void setX(double x);
+
+    void setY(double y);
+
+    // Allows inheritors to report their pixel height (e.g. for boundary collision)
+    int getHeight();
 }
 

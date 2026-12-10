@@ -1,8 +1,8 @@
-import javax.imageio.ImageIO;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import javax.imageio.ImageIO;
 
 /**
  * PixelSprite class
@@ -80,6 +80,24 @@ class PixelSprite implements Sprite {
     @Override
     public double getY() {
         return this.y;
+    }
+
+    // Method to set x value so the sprite can be moved (e.g. by a KeyListener)
+    @Override
+    public void setX(double x) {
+        this.x = x;
+    }
+
+    // Method to set y value so the sprite can be moved (e.g. by a KeyListener)
+    @Override
+    public void setY(double y) {
+        this.y = y;
+    }
+
+    // Method to get the sprite's pixel height (used for bottom-boundary collision)
+    @Override
+    public int getHeight() {
+        return this.image != null ? this.image.getHeight() : 0;
     }
 }
 
