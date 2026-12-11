@@ -39,10 +39,13 @@ class PixelSprite implements Sprite {
     // Horizontal facing: false = facing right (the default), true = facing left.
     // Set by the movement logic when a horizontal movement key is pressed.
     private boolean facingLeft = false;
-    // Number of transparent rows along the bottom edge of the sprite image.
-    // The art's visible "feet" end this many pixels above the bottom of the
-    // image box, so collision code must use them instead of the box edge.
+    // Transparent padding along the bottom edge of the image (rows below the
+    // lowest opaque pixel). Collision uses (height - bottomPadding) for feet.
     private final int bottomPadding;
+    // Leftmost and rightmost opaque columns across ALL frames (idle + move).
+    // Define the visible body's horizontal extent for collision overlap checks.
+    private final int bodyLeft;
+    private final int bodyRight;
 
     /*
      * Reads an image file and returns it, exiting loudly if the file is missing
@@ -80,35 +83,40 @@ class PixelSprite implements Sprite {
                     moveSheet.getWidth(), frameHeight);
         }
 
-        // Detect transparent padding along the bottom of the art so collision
-        // code can use the visible feet rather than the empty image box edge.
-        this.bottomPadding = computeBottomPadding(idleFrame);
+        // Compute the visible body's bounding box across the idle frame and
+        // every movement frame. The art has transparent padding around it, so
+        // collision code must use the opaque extent, not the full image box.
+        // box[0]=minLeft, box[1]=maxRight, box[2]=lowestOpaqueRow.
+        int[] box = { idleFrame.getWidth(), -1, -1 };
+        computeBounds(idleFrame, box);
+        for (BufferedImage f : moveFrames) {
+            computeBounds(f, box);
+        }
+        this.bottomPadding = idleFrame.getHeight() - 1 - box[2];
+        this.bodyLeft = box[0];
+        this.bodyRight = box[1];
     }
 
     /*
-     * Returns the number of fully transparent rows along the bottom edge of the
-     * image. The sprite's visible pixels end this many rows above the image's
-     * bottom, which is where the feet actually are.
+     * Scans a single frame for its opaque pixels and tightens the running
+     * bounding box (minLeft, maxRight, lowestOpaqueRow) passed by reference as
+     * an int[]: [0]=minLeft, [1]=maxRight, [2]=lowestOpaqueRow.
      */
-    private static int computeBottomPadding(BufferedImage img) {
+    private static void computeBounds(BufferedImage img, int[] box) {
         if (img == null) {
-            return 0;
+            return;
         }
-        int padding = 0;
-        for (int y = img.getHeight() - 1; y >= 0; y--) {
-            boolean opaque = false;
-            for (int x = 0; x < img.getWidth(); x++) {
+        int w = img.getWidth();
+        int h = img.getHeight();
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
                 if (((img.getRGB(x, y) >>> 24) & 0xFF) > 0) {
-                    opaque = true;
-                    break;
+                    if (x < box[0]) box[0] = x;
+                    if (x > box[1]) box[1] = x;
+                    if (y > box[2]) box[2] = y;
                 }
             }
-            if (opaque) {
-                break;
-            }
-            padding++;
         }
-        return padding;
     }
 
     /*
@@ -206,6 +214,24 @@ class PixelSprite implements Sprite {
     // sprite's actual feet.
     public int getBottomPadding() {
         return this.bottomPadding;
+    }
+
+    // Leftmost x (in world coords) of the visible body, accounting for facing.
+    // The opaque pixels live in image columns [bodyLeft, bodyRight]; when facing
+    // left the art is mirrored, so those columns map to [width-1-bodyRight,
+    // width-1-bodyLeft]. The collision code uses this for overlap checks so the
+    // transparent padding no longer counts as "touching" a platform edge.
+    public double getBodyLeftWorld() {
+        int w = getWidth();
+        int col = facingLeft ? (w - 1 - bodyRight) : bodyLeft;
+        return this.x + col;
+    }
+
+    // Rightmost x (in world coords) of the visible body, accounting for facing.
+    public double getBodyRightWorld() {
+        int w = getWidth();
+        int col = facingLeft ? (w - 1 - bodyLeft) : bodyRight;
+        return this.x + col;
     }
 
     // Method to set the horizontal facing. Pass true to mirror the sprite so it

@@ -46,10 +46,31 @@ public class Main {
     // the level scrolls horizontally as the player moves right
     private static final int LEVEL_WIDTH = 3200;
 
+    // Maximum number of hits the player can take before losing the game
+    private static final int MAX_PLAYER_HEALTH = 3;
+
     // Main method for the program
     public static void main(String[] args) {
         // Run the GUI
         createGUI();
+    }
+
+    /*
+     * Applies one hit to the player: decrements the shared health counter,
+     * pushes it to the panel for the HUD, and flags the game over once the
+     * player has taken MAX_PLAYER_HEALTH hits. Called by collision logic
+     * (e.g. when an enemy touches the player).
+     */
+    private static void takePlayerHit(GamePanel panel, int[] playerHealth) {
+        if (panel.isGameOver()) {
+            return;
+        }
+        playerHealth[0]--;
+        panel.setPlayerHealth(playerHealth[0]);
+        if (playerHealth[0] <= 0) {
+            panel.setGameOver(true);
+        }
+        panel.repaint();
     }
 
     /*
@@ -85,6 +106,11 @@ public class Main {
             // initial space press; the movement timer advances and removes them.
             java.util.List<Bullet> bullets = new java.util.ArrayList<>();
 
+            // Player health. Stored in a one-element array so the movement
+            // timer and the takePlayerHit helper can both mutate it.
+            final int[] playerHealth = {MAX_PLAYER_HEALTH};
+            panel.setPlayerHealth(playerHealth[0]);
+
             // Tracks whether the space bar is currently held so that only the
             // initial press fires a bullet (repeated auto-presses are ignored).
             // Stored in a one-element array so the inner classes can mutate it.
@@ -99,6 +125,9 @@ public class Main {
                 @Override
                 public void keyPressed(KeyEvent e) {
                     int code = e.getKeyCode();
+                    if (panel.isGameOver()) {
+                        return;
+                    }
                     if (code == KeyEvent.VK_LEFT || code == KeyEvent.VK_RIGHT
                             || code == KeyEvent.VK_UP || code == KeyEvent.VK_DOWN) {
                         heldKeys.add(code);
@@ -143,6 +172,11 @@ public class Main {
             // movement is governed by velocity so the player accelerates downward and
             // can jump. This gives smooth, immediate motion while a key is held.
             new Timer(MOVE_INTERVAL, e -> {
+                // Once the game is over, stop advancing the world entirely.
+                if (panel.isGameOver()) {
+                    return;
+                }
+
                 // Bullet lifecycle: advance each bullet one tick, and remove any
                 // that have traveled past the level's horizontal bounds. Iterate
                 // in reverse so removing from the list is safe while looping.
@@ -171,18 +205,22 @@ public class Main {
                         Math.min(player.getX(), stage.getLevelWidth() - player.getWidth()));
                 player.setX(px);
 
-                int playerW = player.getWidth();
                 // The visible feet sit bottomPadding rows above the image box
                 // bottom (the art has transparent padding), so collision uses the
                 // visual height instead of the full box height.
                 int feetH = player.getHeight() - player.getBottomPadding();
+                // Likewise the visible body is narrower than the image box and its
+                // left/right extent shifts with facing. Use the opaque bounds so
+                // horizontal overlap (and "standing on") matches what's on screen.
+                double bodyL = player.getBodyLeftWorld();
+                double bodyR = player.getBodyRightWorld();
 
                 // A player is "standing on" a platform when its visible feet rest
                 // on that platform's top edge while horizontally overlapping it.
                 // This is true for the ground strip and every floating platform.
                 boolean onGround = false;
                 for (Platform p : stage.getPlatforms()) {
-                    boolean overlapX = px + playerW > p.getX() && px < p.getX() + p.getWidth();
+                    boolean overlapX = bodyR > p.getX() && bodyL < p.getX() + p.getWidth();
                     boolean resting = Math.abs((player.getY() + feetH) - p.getY()) < 1.0;
                     if (overlapX && resting) {
                         onGround = true;
@@ -209,7 +247,7 @@ public class Main {
                     double oldBottom = player.getY() + feetH;
                     double newBottom = newY + feetH;
                     for (Platform p : stage.getPlatforms()) {
-                        boolean overlapX = px + playerW > p.getX() && px < p.getX() + p.getWidth();
+                        boolean overlapX = bodyR > p.getX() && bodyL < p.getX() + p.getWidth();
                         // Crossed (or reached) the platform's top edge this tick.
                         if (overlapX && oldBottom <= p.getY() && newBottom >= p.getY()) {
                             newY = p.getY() - feetH;
@@ -229,7 +267,7 @@ public class Main {
 
                 // Scroll the camera so the player stays centered horizontally,
                 // clamped to the world so we never show past the level edges.
-                double cameraX = px + playerW / 2.0 - VIEW_WIDTH / 2.0;
+                double cameraX = px + player.getWidth() / 2.0 - VIEW_WIDTH / 2.0;
                 cameraX = Math.max(0, Math.min(cameraX, stage.getLevelWidth() - VIEW_WIDTH));
                 panel.setCameraX(cameraX);
 

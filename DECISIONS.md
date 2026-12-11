@@ -60,7 +60,7 @@ Prompt(s):
 
 Result:
 - REJECTED first diff; while everything did seem mostly fine, I noticed it tried to add the frame to the panel, which would've broken the code. ACCEPTED the rest of the diffs; it added a function to the Sprite interface for horizontal collision, created new classes for platform and stages, and made it so the camera moved alongside the player (I was playing on making this a seperate task, so I'm glad it decided to go ahead and do that).
-- ACCEPTED all diffs; it created a class to find out how many pixel of dead space there were in the player images, then made some adjustments so that the player wasn't floating a little above the ground and platforms.
+- ACCEPTED all diffs; it created a class to find out how many pixel of dead space there were in the player images, then made some adjustments so that the player wasn't floating a little above the ground and platforms. In retrospect, I could've just manually gone in and edited out the whitespace, but whatever.
 
 Verified by: Ran and tested Main.java, the camera would follow along the player and there were platforms for the player to jump on.
 
