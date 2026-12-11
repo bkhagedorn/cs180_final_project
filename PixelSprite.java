@@ -161,6 +161,12 @@ class PixelSprite implements Sprite {
         return this.idleFrame != null ? this.idleFrame.getHeight() : 0;
     }
 
+    // Method to get the sprite's pixel width (used for horizontal collision)
+    @Override
+    public int getWidth() {
+        return this.idleFrame != null ? this.idleFrame.getWidth() : 0;
+    }
+
     // Method to set the horizontal facing. Pass true to mirror the sprite so it
     // faces left; pass false for the default right-facing orientation.
     public void setFacingLeft(boolean facingLeft) {

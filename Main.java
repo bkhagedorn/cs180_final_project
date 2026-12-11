@@ -15,7 +15,7 @@ import javax.swing.*;
 public class Main {
 
     // Number of pixels the player sprite moves per movement tick
-    private static final int MOVE_STEP = 4;
+    private static final int MOVE_STEP = 6;
 
     // Interval (ms) between movement ticks; matches smooth continuous motion
     private static final int MOVE_INTERVAL = 16;
@@ -28,6 +28,15 @@ public class Main {
 
     // Upward velocity given to the player when it jumps (negative = up)
     private static final double JUMP_VELOCITY = -15;
+
+    // On-screen viewport dimensions in pixels; the panel is sized to match
+    private static final int VIEW_WIDTH = 800;
+
+    private static final int VIEW_HEIGHT = 600;
+
+    // Total world width of the default test stage; wider than the viewport so
+    // the level scrolls horizontally as the player moves right
+    private static final int LEVEL_WIDTH = 3200;
 
     // Main method for the program
     public static void main(String[] args) {
@@ -46,12 +55,22 @@ public class Main {
             JFrame frame = new JFrame("Sprite Example");
 
             GamePanel panel = new GamePanel(Color.WHITE);
+            // The panel must be exactly the viewport size so the world height
+            // used to lay out platforms matches the height the level is drawn in.
+            panel.setPreferredSize(new Dimension(VIEW_WIDTH, VIEW_HEIGHT));
+
+            // Build the default test stage and add its platforms (ground plus
+            // floating jump platforms) before the player so the player draws on top.
+            Stage stage = new Stage(LEVEL_WIDTH, VIEW_HEIGHT);
+            for (Platform p : stage.getPlatforms()) {
+                panel.addSprite(p);
+            }
 
             // Add the player PixelSprite to the GamePanel
             // Courtesy of Veronica Choulga
             // The idle sheet is shown while standing still; the move sheet's
             // frames are cycled while the player is moving.
-            PixelSprite player = new PixelSprite("player_idle.png", "player_move.png", 400, 100);
+            PixelSprite player = new PixelSprite("player_idle.png", "player_move.png", 100, 100);
             panel.addSprite(player);
 
             // Track which arrow keys are currently held down so movement is
@@ -95,17 +114,32 @@ public class Main {
                     player.setFacingLeft(false);
                 }
 
-                // The bottom-of-screen boundary. The player's y is the top-left
-                // corner of the sprite, so the lowest y that keeps the whole sprite
-                // on-screen is the panel height minus the sprite's own height.
-                double ground = panel.getHeight() - player.getHeight();
-                boolean onGround = player.getY() >= ground;
+                // Keep the player inside the world's horizontal bounds so it
+                // can't walk off the left edge or past the end of the level.
+                double px = Math.max(0,
+                        Math.min(player.getX(), stage.getLevelWidth() - player.getWidth()));
+                player.setX(px);
 
-                // The UP arrow now performs a jump, but only when the player is
-                // standing on the ground, so jumps can't be chained mid-air.
+                int playerW = player.getWidth();
+                int playerH = player.getHeight();
+
+                // A player is "standing on" a platform when its bottom rests on
+                // that platform's top edge while horizontally overlapping it.
+                // This is true for the ground strip and every floating platform.
+                boolean onGround = false;
+                for (Platform p : stage.getPlatforms()) {
+                    boolean overlapX = px + playerW > p.getX() && px < p.getX() + p.getWidth();
+                    boolean resting = Math.abs((player.getY() + playerH) - p.getY()) < 1.0;
+                    if (overlapX && resting) {
+                        onGround = true;
+                        break;
+                    }
+                }
+
+                // The UP arrow performs a jump, but only when the player is
+                // standing on a surface, so jumps can't be chained mid-air.
                 if (heldKeys.contains(KeyEvent.VK_UP) && onGround) {
                     velocityY[0] = JUMP_VELOCITY;
-                    onGround = false;
                 }
 
                 // Apply gravity: accelerate downward, capped at terminal velocity.
@@ -114,26 +148,47 @@ public class Main {
                 // Integrate velocity into position.
                 double newY = player.getY() + velocityY[0];
 
-                // Collision with the ground: stop falling and zero the velocity.
-                if (newY >= ground) {
-                    newY = ground;
-                    velocityY[0] = 0;
+                // One-way platform collision: a falling player lands on the top
+                // edge of any platform it crosses this tick, but passes through
+                // platforms when moving upward (jumping) or from below.
+                if (velocityY[0] >= 0) {
+                    double oldBottom = player.getY() + playerH;
+                    double newBottom = newY + playerH;
+                    for (Platform p : stage.getPlatforms()) {
+                        boolean overlapX = px + playerW > p.getX() && px < p.getX() + p.getWidth();
+                        // Crossed (or reached) the platform's top edge this tick.
+                        if (overlapX && oldBottom <= p.getY() && newBottom >= p.getY()) {
+                            newY = p.getY() - playerH;
+                            velocityY[0] = 0;
+                        }
+                    }
                 }
-                // Keep the player from flying above the top of the panel.
-                else if (newY < 0) {
+
+                // Clamp vertical position to the top of the level so the player
+                // can't fly above the screen. The bottom is handled by the ground
+                // platform, so there is no separate floor clamp here.
+                if (newY < 0) {
                     newY = 0;
                     velocityY[0] = 0;
                 }
                 player.setY(newY);
 
+                // Scroll the camera so the player stays centered horizontally,
+                // clamped to the world so we never show past the level edges.
+                double cameraX = px + playerW / 2.0 - VIEW_WIDTH / 2.0;
+                cameraX = Math.max(0, Math.min(cameraX, stage.getLevelWidth() - VIEW_WIDTH));
+                panel.setCameraX(cameraX);
+
                 panel.repaint();
             }).start();
 
-            // Set up the frame parameters and make visible
+            // Set up the frame parameters and make visible. pack() sizes the
+            // window so the panel's content area is exactly the preferred
+            // viewport size, which must match the world height the Stage used.
             frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-            frame.setSize(800, 600);
-            frame.setLocationRelativeTo(null);
             frame.add(panel);
+            frame.pack();
+            frame.setLocationRelativeTo(null);
             frame.setVisible(true);
 
             // Give the panel keyboard focus so it receives key events

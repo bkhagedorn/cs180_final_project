@@ -25,5 +25,8 @@ public interface Sprite {
 
     // Allows inheritors to report their pixel height (e.g. for boundary collision)
     int getHeight();
+
+    // Allows inheritors to report their pixel width (e.g. for side collision)
+    int getWidth();
 }
 
