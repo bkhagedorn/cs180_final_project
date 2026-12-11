@@ -29,6 +29,14 @@ public class Main {
     // Upward velocity given to the player when it jumps (negative = up)
     private static final double JUMP_VELOCITY = -15;
 
+    // Horizontal distance a bullet travels each tick (pixels/tick)
+    private static final int BULLET_SPEED = 14;
+
+    // Bullet dimensions in pixels (small, fast projectile)
+    private static final int BULLET_WIDTH = 12;
+
+    private static final int BULLET_HEIGHT = 6;
+
     // On-screen viewport dimensions in pixels; the panel is sized to match
     private static final int VIEW_WIDTH = 800;
 
@@ -73,6 +81,15 @@ public class Main {
             PixelSprite player = new PixelSprite("player_idle.png", "player_move.png", 100, 100);
             panel.addSprite(player);
 
+            // Live bullets in the world. The KeyListener adds one on each
+            // initial space press; the movement timer advances and removes them.
+            java.util.List<Bullet> bullets = new java.util.ArrayList<>();
+
+            // Tracks whether the space bar is currently held so that only the
+            // initial press fires a bullet (repeated auto-presses are ignored).
+            // Stored in a one-element array so the inner classes can mutate it.
+            final boolean[] spaceHeld = {false};
+
             // Track which arrow keys are currently held down so movement is
             // continuous and not limited by the OS keyboard auto-repeat delay.
             java.util.Set<Integer> heldKeys = new java.util.HashSet<>();
@@ -86,11 +103,33 @@ public class Main {
                             || code == KeyEvent.VK_UP || code == KeyEvent.VK_DOWN) {
                         heldKeys.add(code);
                     }
+                    // Fire on the space bar's initial press only. While a key is
+                    // held, the OS keyboard auto-repeat fires repeated keyPressed
+                    // events; the spaceHeld flag suppresses those so one button
+                    // down produces exactly one bullet.
+                    if (code == KeyEvent.VK_SPACE && !spaceHeld[0]) {
+                        spaceHeld[0] = true;
+                        // Bullets travel in the direction the player last faced.
+                        double bulletVelocity = player.isFacingLeft()
+                                ? -BULLET_SPEED : BULLET_SPEED;
+                        double bulletX = player.isFacingLeft()
+                                ? player.getX() - BULLET_WIDTH + 80
+                                : player.getX() + player.getWidth() - 80;
+                        double bulletY = player.getY() + player.getHeight() / 2.0
+                                - BULLET_HEIGHT / 2.0 + 15;
+                        bullets.add(new Bullet(bulletX, bulletY, bulletVelocity,
+                                BULLET_WIDTH, BULLET_HEIGHT, Color.ORANGE));
+                        panel.addSprite(bullets.get(bullets.size() - 1));
+                    }
                 }
 
                 @Override
                 public void keyReleased(KeyEvent e) {
                     heldKeys.remove(e.getKeyCode());
+                    // Clear the flag so the next space press fires again.
+                    if (e.getKeyCode() == KeyEvent.VK_SPACE) {
+                        spaceHeld[0] = false;
+                    }
                 }
             });
 
@@ -104,6 +143,18 @@ public class Main {
             // movement is governed by velocity so the player accelerates downward and
             // can jump. This gives smooth, immediate motion while a key is held.
             new Timer(MOVE_INTERVAL, e -> {
+                // Bullet lifecycle: advance each bullet one tick, and remove any
+                // that have traveled past the level's horizontal bounds. Iterate
+                // in reverse so removing from the list is safe while looping.
+                for (int i = bullets.size() - 1; i >= 0; i--) {
+                    Bullet b = bullets.get(i);
+                    b.move();
+                    if (b.getX() < -BULLET_WIDTH || b.getX() > stage.getLevelWidth()) {
+                        panel.removeSprite(b);
+                        bullets.remove(i);
+                    }
+                }
+
                 if (heldKeys.contains(KeyEvent.VK_LEFT)) {
                     player.setX(player.getX() - MOVE_STEP);
                     // Facing follows the last horizontal movement key pressed
@@ -121,15 +172,18 @@ public class Main {
                 player.setX(px);
 
                 int playerW = player.getWidth();
-                int playerH = player.getHeight();
+                // The visible feet sit bottomPadding rows above the image box
+                // bottom (the art has transparent padding), so collision uses the
+                // visual height instead of the full box height.
+                int feetH = player.getHeight() - player.getBottomPadding();
 
-                // A player is "standing on" a platform when its bottom rests on
-                // that platform's top edge while horizontally overlapping it.
+                // A player is "standing on" a platform when its visible feet rest
+                // on that platform's top edge while horizontally overlapping it.
                 // This is true for the ground strip and every floating platform.
                 boolean onGround = false;
                 for (Platform p : stage.getPlatforms()) {
                     boolean overlapX = px + playerW > p.getX() && px < p.getX() + p.getWidth();
-                    boolean resting = Math.abs((player.getY() + playerH) - p.getY()) < 1.0;
+                    boolean resting = Math.abs((player.getY() + feetH) - p.getY()) < 1.0;
                     if (overlapX && resting) {
                         onGround = true;
                         break;
@@ -152,13 +206,13 @@ public class Main {
                 // edge of any platform it crosses this tick, but passes through
                 // platforms when moving upward (jumping) or from below.
                 if (velocityY[0] >= 0) {
-                    double oldBottom = player.getY() + playerH;
-                    double newBottom = newY + playerH;
+                    double oldBottom = player.getY() + feetH;
+                    double newBottom = newY + feetH;
                     for (Platform p : stage.getPlatforms()) {
                         boolean overlapX = px + playerW > p.getX() && px < p.getX() + p.getWidth();
                         // Crossed (or reached) the platform's top edge this tick.
                         if (overlapX && oldBottom <= p.getY() && newBottom >= p.getY()) {
-                            newY = p.getY() - playerH;
+                            newY = p.getY() - feetH;
                             velocityY[0] = 0;
                         }
                     }

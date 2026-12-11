@@ -36,6 +36,12 @@ class GamePanel extends JPanel {
         this.sprites.add(s);
     }
 
+    // Method to remove a sprite from the game panel (e.g. a bullet that has
+    // left the level and should no longer be drawn or tracked)
+    public void removeSprite(Sprite s) {
+        this.sprites.remove(s);
+    }
+
     // Sets the horizontal camera offset used to scroll the world
     public void setCameraX(double cameraX) {
         this.cameraX = cameraX;

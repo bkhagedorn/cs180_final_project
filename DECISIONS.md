@@ -9,7 +9,7 @@ The extra feature for this game is the player's ability to control time (slowing
 - Step 1: Player movement - test
 - Step 2: Gravity - test
 - Step 3: Stage geometry - eyes + test
-- Step 4: Player shooting -eyes + test
+- Step 4: Player shooting - eyes + test
 - Step 5: Health - eyes + run
 - Step 6: Enemies - eyes + test
 - Step 7: Title, lose, victory screen - eyes + test
@@ -56,10 +56,24 @@ Went wrong: I assumed this would happened when I gave the prompt, but the player
 # Entry 3 - Stage geometry
 Prompt(s):
 - "This game is meant to be a side-scrolling shooter. Create a default stage to use for testing, which should include occasional platforms for the player to jump on."
+- "It seems like the player sprite is standing slightly above the ground and platforms."
 
 Result:
 - REJECTED first diff; while everything did seem mostly fine, I noticed it tried to add the frame to the panel, which would've broken the code. ACCEPTED the rest of the diffs; it added a function to the Sprite interface for horizontal collision, created new classes for platform and stages, and made it so the camera moved alongside the player (I was playing on making this a seperate task, so I'm glad it decided to go ahead and do that).
+- ACCEPTED all diffs; it created a class to find out how many pixel of dead space there were in the player images, then made some adjustments so that the player wasn't floating a little above the ground and platforms.
 
 Verified by: Ran and tested Main.java, the camera would follow along the player and there were platforms for the player to jump on.
 
-Went wrong: The stage is super basic, which is my fault since I did specify for the agent to make a stage for testing. I'll ask it to spice the stage up later, as I only really plan on there being one level.
+Went wrong: The player sprite is floating a little bit above the ground.
+
+
+# Entry 4 - Player shooting
+Prompt(s): 
+- "Since this game is meant to be a side-scrolling shooter, make it so the player shoots bullets whenever they press the space key. This should only be something that happens when the player presses the key, not when they hold down the button."
+
+Result:
+- ACCEPTED all diffs; agent added a new class for the bullets and wired it to the GUI in Main.java.
+
+Verfied by: Ran and test Main,java, the player would shoot a single bullet when the space key is pressed, with no more being shot if the key was held down. The bullet correctly shot the direction the player was facing.
+
+Went wrong: The bullet fired slightly away and upwards from the gun on the player sprite, which is fair since I'm not sure the agent can analyze images (?). I manually edited the code to make it seem more like the bullets were coming out of the barrel of the gun on the player sprite.

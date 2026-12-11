@@ -39,6 +39,10 @@ class PixelSprite implements Sprite {
     // Horizontal facing: false = facing right (the default), true = facing left.
     // Set by the movement logic when a horizontal movement key is pressed.
     private boolean facingLeft = false;
+    // Number of transparent rows along the bottom edge of the sprite image.
+    // The art's visible "feet" end this many pixels above the bottom of the
+    // image box, so collision code must use them instead of the box edge.
+    private final int bottomPadding;
 
     /*
      * Reads an image file and returns it, exiting loudly if the file is missing
@@ -75,6 +79,36 @@ class PixelSprite implements Sprite {
             this.moveFrames[i] = moveSheet.getSubimage(0, i * frameHeight,
                     moveSheet.getWidth(), frameHeight);
         }
+
+        // Detect transparent padding along the bottom of the art so collision
+        // code can use the visible feet rather than the empty image box edge.
+        this.bottomPadding = computeBottomPadding(idleFrame);
+    }
+
+    /*
+     * Returns the number of fully transparent rows along the bottom edge of the
+     * image. The sprite's visible pixels end this many rows above the image's
+     * bottom, which is where the feet actually are.
+     */
+    private static int computeBottomPadding(BufferedImage img) {
+        if (img == null) {
+            return 0;
+        }
+        int padding = 0;
+        for (int y = img.getHeight() - 1; y >= 0; y--) {
+            boolean opaque = false;
+            for (int x = 0; x < img.getWidth(); x++) {
+                if (((img.getRGB(x, y) >>> 24) & 0xFF) > 0) {
+                    opaque = true;
+                    break;
+                }
+            }
+            if (opaque) {
+                break;
+            }
+            padding++;
+        }
+        return padding;
     }
 
     /*
@@ -167,9 +201,22 @@ class PixelSprite implements Sprite {
         return this.idleFrame != null ? this.idleFrame.getWidth() : 0;
     }
 
+    // Returns how many rows of transparent padding sit below the visible art.
+    // The collision code subtracts this from the image box to get the y of the
+    // sprite's actual feet.
+    public int getBottomPadding() {
+        return this.bottomPadding;
+    }
+
     // Method to set the horizontal facing. Pass true to mirror the sprite so it
     // faces left; pass false for the default right-facing orientation.
     public void setFacingLeft(boolean facingLeft) {
         this.facingLeft = facingLeft;
+    }
+
+    // Method to read the current horizontal facing (true when facing left).
+    // Used, for example, to decide which direction fired bullets should travel.
+    public boolean isFacingLeft() {
+        return this.facingLeft;
     }
 }
