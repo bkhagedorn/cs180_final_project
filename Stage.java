@@ -23,6 +23,10 @@ class Stage {
     // All platforms that make up the level (including the ground strip)
     private final ArrayList<Platform> platforms;
 
+    // The floating (jumpable) platforms only, in level order. The ground strip
+    // is excluded so platform-bound enemies (e.g. Mags) spawn on these.
+    private final ArrayList<Platform> floatingPlatforms;
+
     // Thickness of the ground drawn along the bottom of the level
     private static final int GROUND_THICKNESS = 20;
 
@@ -47,6 +51,7 @@ class Stage {
         this.levelWidth = levelWidth;
         this.levelHeight = levelHeight;
         this.platforms = new ArrayList<>();
+        this.floatingPlatforms = new ArrayList<>();
 
         // The ground spans the whole level along the bottom edge
         platforms.add(new Platform(0, levelHeight - GROUND_THICKNESS,
@@ -74,8 +79,10 @@ class Stage {
         boolean alternate = false;
         while (x + PLATFORM_WIDTH < levelWidth) {
             int y = alternate ? highBand : lowBand;
-            platforms.add(new Platform(x, y, PLATFORM_WIDTH, PLATFORM_HEIGHT,
-                    PLATFORM_COLOR));
+            Platform fp = new Platform(x, y, PLATFORM_WIDTH, PLATFORM_HEIGHT,
+                    PLATFORM_COLOR);
+            platforms.add(fp);
+            floatingPlatforms.add(fp);
             alternate = !alternate;
             x += gap;
         }
@@ -86,8 +93,21 @@ class Stage {
         return this.platforms;
     }
 
+    // Returns only the floating platforms (ground strip excluded) for
+    // platform-bound enemy spawning
+    public ArrayList<Platform> getFloatingPlatforms() {
+        return this.floatingPlatforms;
+    }
+
     // Returns the total world width of the level
     public int getLevelWidth() {
         return this.levelWidth;
+    }
+
+    // Returns the world y of the ground's top edge. Ground-locked enemies anchor
+    // their feet to this value so they walk along the ground strip (never on the
+    // floating platforms).
+    public int getGroundY() {
+        return this.levelHeight - GROUND_THICKNESS;
     }
 }

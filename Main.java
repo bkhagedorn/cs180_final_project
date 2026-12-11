@@ -49,6 +49,21 @@ public class Main {
     // Maximum number of hits the player can take before losing the game
     private static final int MAX_PLAYER_HEALTH = 3;
 
+    // Movement ticks between grunt spawns; a new grunt walks in from the
+    // right edge of the viewport every interval
+    private static final int GRUNT_SPAWN_INTERVAL = 250;
+
+    // Movement ticks between mag spawns; a new mag appears on a random
+    // off-screen floating platform every interval
+    private static final int MAG_SPAWN_INTERVAL = 400;
+
+    // How long (ms) the player is invincible after taking a hit; during this
+    // window enemies cannot damage the player again.
+    private static final int INVINCIBILITY_MS = 1000;
+
+    // Number of movement ticks the player stays invincible after a hit.
+    private static final int INVINCIBILITY_TICKS = INVINCIBILITY_MS / MOVE_INTERVAL;
+
     // Main method for the program
     public static void main(String[] args) {
         // Run the GUI
@@ -57,16 +72,19 @@ public class Main {
 
     /*
      * Applies one hit to the player: decrements the shared health counter,
-     * pushes it to the panel for the HUD, and flags the game over once the
-     * player has taken MAX_PLAYER_HEALTH hits. Called by collision logic
-     * (e.g. when an enemy touches the player).
+     * pushes it to the panel for the HUD, grants a second of invincibility,
+     * and flags the game over once the player has taken MAX_PLAYER_HEALTH
+     * hits. Called by collision logic when an enemy touches the player.
      */
-    private static void takePlayerHit(GamePanel panel, int[] playerHealth) {
+    private static void takePlayerHit(GamePanel panel, int[] playerHealth, int[] invincibleTicks) {
         if (panel.isGameOver()) {
             return;
         }
         playerHealth[0]--;
         panel.setPlayerHealth(playerHealth[0]);
+        // Grant a second of invincibility frames so the player is not drained
+        // instantly while in contact with an enemy.
+        invincibleTicks[0] = INVINCIBILITY_TICKS;
         if (playerHealth[0] <= 0) {
             panel.setGameOver(true);
         }
@@ -101,15 +119,39 @@ public class Main {
             // frames are cycled while the player is moving.
             PixelSprite player = new PixelSprite("player_idle.png", "player_move.png", 100, 100);
             panel.addSprite(player);
+            // Remember the player so the panel can blink it during i-frames.
+            panel.setPlayerSprite(player);
 
             // Live bullets in the world. The KeyListener adds one on each
             // initial space press; the movement timer advances and removes them.
             java.util.List<Bullet> bullets = new java.util.ArrayList<>();
 
+            // Live grunts in the world. Spawned by the movement timer from the
+            // right edge of the viewport; advanced and removed there too.
+            java.util.List<Grunt> grunts = new java.util.ArrayList<>();
+
+            // Live mags in the world. Spawned by the movement timer on random
+            // off-screen floating platforms; advanced and removed there too.
+            java.util.List<Mag> mags = new java.util.ArrayList<>();
+
+            // Shared random for mag platform selection
+            java.util.Random rand = new java.util.Random();
+
+            // Tick counters for enemy spawning, stored in one-element arrays so
+            // the movement lambda can mutate them (they must be effectively final).
+            final int[] gruntTimer = {0};
+            final int[] magTimer = {0};
+
             // Player health. Stored in a one-element array so the movement
             // timer and the takePlayerHit helper can both mutate it.
             final int[] playerHealth = {MAX_PLAYER_HEALTH};
             panel.setPlayerHealth(playerHealth[0]);
+
+            // Player invincibility-frame countdown in ticks; decremented each
+            // movement tick and reset to INVINCIBILITY_TICKS whenever the
+            // player takes a hit. Stored in a one-element array so the timer
+            // and takePlayerHit can both mutate it.
+            final int[] invincibleTicks = {0};
 
             // Tracks whether the space bar is currently held so that only the
             // initial press fires a bullet (repeated auto-presses are ignored).
@@ -176,6 +218,13 @@ public class Main {
                 if (panel.isGameOver()) {
                     return;
                 }
+
+                // Count down the player's invincibility frames each tick and
+                // keep the panel's flag in sync so the player can blink.
+                if (invincibleTicks[0] > 0) {
+                    invincibleTicks[0]--;
+                }
+                panel.setInvincible(invincibleTicks[0] > 0);
 
                 // Bullet lifecycle: advance each bullet one tick, and remove any
                 // that have traveled past the level's horizontal bounds. Iterate
@@ -264,6 +313,143 @@ public class Main {
                     velocityY[0] = 0;
                 }
                 player.setY(newY);
+
+                // Grunt spawning: every GRUNT_SPAWN_INTERVAL ticks, a new grunt
+                // walks in from the right edge of the current viewport.
+                gruntTimer[0]++;
+                if (gruntTimer[0] >= GRUNT_SPAWN_INTERVAL) {
+                    gruntTimer[0] = 0;
+                    double spawnX = panel.getCameraX() + VIEW_WIDTH;
+                    Grunt g = new Grunt(spawnX, stage.getGroundY());
+                    grunts.add(g);
+                    panel.addSprite(g);
+                }
+
+                // Grunt lifecycle: advance each grunt one tick to the left and
+                // remove any that have walked off the left edge of the level.
+                // On first contact with the player, a grunt deals one hit.
+                // Iterate in reverse so removing from the list is safe.
+                for (int i = grunts.size() - 1; i >= 0; i--) {
+                    Grunt g = grunts.get(i);
+                    g.move();
+                    if (g.getBodyRightWorld() < 0) {
+                        panel.removeSprite(g);
+                        grunts.remove(i);
+                        continue;
+                    }
+                    // A grunt can hurt the player multiple times, but only
+                    // while the player is not in its invincibility window.
+                    double pTop = player.getY();
+                    double pBottom = player.getY() + feetH;
+                    boolean overlapX = g.getBodyRightWorld() > bodyL
+                            && g.getBodyLeftWorld() < bodyR;
+                    boolean overlapY = g.getBodyBottomWorld() > pTop
+                            && g.getBodyTopWorld() < pBottom;
+                    if (overlapX && overlapY && invincibleTicks[0] <= 0) {
+                        takePlayerHit(panel, playerHealth, invincibleTicks);
+                    }
+                }
+
+                // Mag spawning: every MAG_SPAWN_INTERVAL ticks, pick a random
+                // floating platform that is currently off screen and spawn a
+                // mag on it. The mag is not visible to the player at first.
+                magTimer[0]++;
+                if (magTimer[0] >= MAG_SPAWN_INTERVAL) {
+                    magTimer[0] = 0;
+                    double camL = panel.getCameraX();
+                    double camR = camL + VIEW_WIDTH;
+                    // Collect floating platforms fully off screen
+                    java.util.List<Platform> candidates = new java.util.ArrayList<>();
+                    for (Platform p : stage.getFloatingPlatforms()) {
+                        boolean offLeft = p.getX() + p.getWidth() < camL;
+                        boolean offRight = p.getX() > camR;
+                        if (offLeft || offRight) {
+                            candidates.add(p);
+                        }
+                    }
+                    if (!candidates.isEmpty()) {
+                        Platform plat = candidates.get(
+                                rand.nextInt(candidates.size()));
+                        Mag m = new Mag(plat);
+                        mags.add(m);
+                        panel.addSprite(m);
+                    }
+                }
+
+                // Mag lifecycle: advance each mag one tick along its platform
+                // (it turns around at the edges). On first contact with the
+                // player, a mag deals one hit. Iterate in reverse so removing
+                // from the list is safe.
+                for (int i = mags.size() - 1; i >= 0; i--) {
+                    Mag m = mags.get(i);
+                    m.move();
+                    // A mag can hurt the player multiple times, but only
+                    // while the player is not in its invincibility window.
+                    double pTop = player.getY();
+                    double pBottom = player.getY() + feetH;
+                    boolean overlapX = m.getBodyRightWorld() > bodyL
+                            && m.getBodyLeftWorld() < bodyR;
+                    boolean overlapY = m.getBodyBottomWorld() > pTop
+                            && m.getBodyTopWorld() < pBottom;
+                    if (overlapX && overlapY && invincibleTicks[0] <= 0) {
+                        takePlayerHit(panel, playerHealth, invincibleTicks);
+                    }
+                }
+
+                // Bullet vs grunt collision: a grunt dies in one shot. When a
+                // bullet's rectangle overlaps a grunt's visible body, the grunt
+                // is defeated and the bullet is consumed (it can only hit once).
+                for (int i = bullets.size() - 1; i >= 0; i--) {
+                    Bullet b = bullets.get(i);
+                    double bL = b.getX();
+                    double bR = b.getX() + b.getWidth();
+                    double bT = b.getY();
+                    double bB = b.getY() + b.getHeight();
+                    boolean bulletConsumed = false;
+
+                    // Grunt check first: a grunt dies in one shot.
+                    for (int j = grunts.size() - 1; j >= 0; j--) {
+                        Grunt g = grunts.get(j);
+                        boolean overlapX = bR > g.getBodyLeftWorld()
+                                && bL < g.getBodyRightWorld();
+                        boolean overlapY = bB > g.getBodyTopWorld()
+                                && bT < g.getBodyBottomWorld();
+                        if (overlapX && overlapY) {
+                            // Grunt defeated: remove it from the world and list
+                            panel.removeSprite(g);
+                            grunts.remove(j);
+                            // Bullet consumed: it can only hit once
+                            panel.removeSprite(b);
+                            bullets.remove(i);
+                            bulletConsumed = true;
+                            break;
+                        }
+                    }
+
+                    // If the bullet was not consumed by a grunt, check mags.
+                    // A mag survives up to 2 hits and is defeated on the 3rd;
+                    // the bullet is always consumed on contact.
+                    if (!bulletConsumed) {
+                        for (int j = mags.size() - 1; j >= 0; j--) {
+                            Mag m = mags.get(j);
+                            boolean overlapX = bR > m.getBodyLeftWorld()
+                                    && bL < m.getBodyRightWorld();
+                            boolean overlapY = bB > m.getBodyTopWorld()
+                                    && bT < m.getBodyBottomWorld();
+                            if (overlapX && overlapY) {
+                                if (m.hit()) {
+                                    // Mag defeated: remove it from the world and list
+                                    panel.removeSprite(m);
+                                    mags.remove(j);
+                                }
+                                // Bullet consumed: it can only hit once
+                                panel.removeSprite(b);
+                                bullets.remove(i);
+                                break;
+                            }
+                        }
+                    }
+                }
 
                 // Scroll the camera so the player stays centered horizontally,
                 // clamped to the world so we never show past the level edges.

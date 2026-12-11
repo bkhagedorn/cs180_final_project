@@ -74,6 +74,20 @@ Prompt(s):
 Result:
 - ACCEPTED all diffs; agent added a new class for the bullets and wired it to the GUI in Main.java.
 
-Verfied by: Ran and test Main,java, the player would shoot a single bullet when the space key is pressed, with no more being shot if the key was held down. The bullet correctly shot the direction the player was facing.
+Verified by: Ran and tested Main,java, the player would shoot a single bullet when the space key is pressed, with no more being shot if the key was held down. The bullet correctly shot the direction the player was facing.
 
 Went wrong: The bullet fired slightly away and upwards from the gun on the player sprite, which is fair since I'm not sure the agent can analyze images (?). I manually edited the code to make it seem more like the bullets were coming out of the barrel of the gun on the player sprite.
+
+
+# Entry 5 - Enemies
+Prompt(s):
+- "The first enemy I want to add to my game is a enemy that simply spawns from the right side of the screen and moves towards the left. The enemy reduces the player's health by one when the two touch. Its sprite is "grunt.png," which is a two frame spritesheet of its walk cycle."
+- "There will also be a second enemy. This enemy occasionally spawns off screen, only on platforms. It walks to the edge of the platform before flipping around and going back the other direction. It also takes three shots to defeat, unlike the grunts. Its sprite is "mag.png," which is a two frame spritesheet of its walkcycle."
+
+Result:
+- ACCEPTED all diffs; created a new class to use for the enemy, then wired all the logic to do with spawning and collision into Main.java
+- ACCEPTED all diffs; created a new class for the second enemy as well, practically the same logic as before.
+
+Verified by: Ran and tested Main.java, grunts would occasionally spawn from the right side of the screen and were defeated with a single bullet, and also hurt the player when they touched. Same with the mag enemies that only spawn on platforms.
+
+Went wrong: I forgot to specify that the enemies would be defeated with bullets, so there was no way to defeat them at first.

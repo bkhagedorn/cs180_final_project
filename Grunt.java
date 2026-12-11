@@ -1,0 +1,217 @@
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
+import javax.imageio.ImageIO;
+
+/**
+ * Grunt class
+ * A basic walking enemy. A grunt spawns from the right side of the level and
+ * walks leftward at a constant speed, always on the ground (it never uses the
+ * floating platforms). Its sprite is a two-frame vertical walk-cycle sheet.
+ * A grunt deals one point of damage to the player when the two first touch.
+ *
+ * @author Purdue CS
+ * @version April 10, 2026
+ */
+
+class Grunt implements Sprite {
+
+    // Milliseconds each walk frame stays on screen; matches the player's pace.
+    private static final long WALK_FRAME_MS = 1000;
+
+    // Horizontal speed in pixels/tick; always positive since the grunt
+    // walks toward the left (the game loop subtracts it).
+    private static final double WALK_SPEED = 3;
+
+    // Frames sliced from the vertical walk-cycle spritesheet
+    private final BufferedImage[] walkFrames;
+    // x y coordinate (top-left of the image box, in world coordinates)
+    private double x;
+    private double y;
+    // Index of the currently displayed walk frame
+    private int frameIndex = 0;
+    // Timestamp (ns) of the last walk-frame advance
+    private long lastFrameTime = 0;
+    // Transparent padding along the bottom edge of the image (rows below the
+    // lowest opaque pixel). Collision uses (height - bottomPadding) for feet.
+    private final int bottomPadding;
+    // Topmost, leftmost, and rightmost opaque rows/columns across ALL frames.
+    private final int bodyTop;
+    private final int bodyLeft;
+    private final int bodyRight;
+
+    /*
+     * Reads an image file and returns it, exiting loudly if the file is missing
+     */
+    private static BufferedImage loadImage(String filename) {
+        try {
+            return ImageIO.read(new File(filename));
+        } catch (IOException e) {
+            e.printStackTrace();
+            return null;
+        }
+    }
+
+    /*
+     * Grunt constructor - reads the walk-cycle sheet, slices it into equal
+     * frames, and places the grunt on the ground at the given world x.
+     * groundY is the top edge of the ground strip; the grunt's visible feet
+     * are anchored there so it walks along the ground, never on platforms.
+     */
+    public Grunt(double x, int groundY) {
+        BufferedImage sheet = loadImage("grunt.png");
+        this.x = x;
+
+        // The sheet stacks its frames vertically in two equal halves
+        int frameHeight = sheet.getHeight() / 2;
+        this.walkFrames = new BufferedImage[2];
+        for (int i = 0; i < 2; i++) {
+            this.walkFrames[i] = sheet.getSubimage(0, i * frameHeight,
+                    sheet.getWidth(), frameHeight);
+        }
+
+        // Compute the visible body's bounding box across every frame so
+        // collision code uses the opaque extent, not the full image box.
+        // box[0]=minLeft, box[1]=maxRight, box[2]=minTop, box[3]=lowestOpaqueRow.
+        int[] box = { walkFrames[0].getWidth(), -1, walkFrames[0].getHeight(), -1 };
+        for (BufferedImage f : walkFrames) {
+            computeBounds(f, box);
+        }
+        this.bottomPadding = frameHeight - 1 - box[3];
+        this.bodyTop = box[2];
+        this.bodyLeft = box[0];
+        this.bodyRight = box[1];
+
+        // Anchor the feet (lowest opaque row) to the ground's top edge
+        this.y = groundY - (frameHeight - this.bottomPadding);
+    }
+
+    /*
+     * Scans a single frame for its opaque pixels and tightens the running
+     * bounding box passed by reference as an int[]:
+     * [0]=minLeft, [1]=maxRight, [2]=minTop, [3]=lowestOpaqueRow.
+     */
+    private static void computeBounds(BufferedImage img, int[] box) {
+        if (img == null) {
+            return;
+        }
+        int w = img.getWidth();
+        int h = img.getHeight();
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (((img.getRGB(x, y) >>> 24) & 0xFF) > 0) {
+                    if (x < box[0]) box[0] = x;
+                    if (x > box[1]) box[1] = x;
+                    if (y < box[2]) box[2] = y;
+                    if (y > box[3]) box[3] = y;
+                }
+            }
+        }
+    }
+
+    /*
+     * Advances the grunt one tick to the left and returns its new x. The
+     * game loop uses the return value to test whether the grunt has walked
+     * past the left edge of the level and should be removed.
+     */
+    public double move() {
+        this.x -= WALK_SPEED;
+        return this.x;
+    }
+
+    // Horizontal speed of the grunt, for the game loop
+    public static double getWalkSpeed() {
+        return WALK_SPEED;
+    }
+
+    /*
+     * Overrides interface draw method
+     * The grunt is always walking, so the two-frame walk cycle is cycled on a
+     * time basis. The art faces left by default, which matches its movement
+     * direction, so no mirroring is needed.
+     */
+    @Override
+    public void draw(Graphics2D g, double xx, double yy, int frameW, int frameH) {
+        // Advance the walk cycle only after WALK_FRAME_MS real time has elapsed
+        long now = System.nanoTime();
+        if (this.lastFrameTime == 0) {
+            this.lastFrameTime = now;
+        }
+        if (now - this.lastFrameTime >= WALK_FRAME_MS * 1_000_000L) {
+            this.lastFrameTime = now;
+            this.frameIndex = (this.frameIndex + 1) % this.walkFrames.length;
+        }
+
+        BufferedImage current = this.walkFrames[this.frameIndex];
+        int px = (int) xx;
+        int py = (int) yy;
+        g.drawImage(current, px, py, current.getWidth(), current.getHeight(), null);
+
+        // Keep the stored position in sync with what was drawn
+        this.x = xx;
+        this.y = yy;
+    }
+
+    // Method to get x value for draw
+    @Override
+    public double getX() {
+        return this.x;
+    }
+
+    // Method to get y value for draw
+    @Override
+    public double getY() {
+        return this.y;
+    }
+
+    // Method to set x value (required by the interface)
+    @Override
+    public void setX(double x) {
+        this.x = x;
+    }
+
+    // Method to set y value (required by the interface; ground-locking is
+    // handled by the constructor, so this is only used for adjustments)
+    @Override
+    public void setY(double y) {
+        this.y = y;
+    }
+
+    // Method to get the sprite's pixel height (full image box)
+    @Override
+    public int getHeight() {
+        return this.walkFrames[0] != null ? this.walkFrames[0].getHeight() : 0;
+    }
+
+    // Method to get the sprite's pixel width
+    @Override
+    public int getWidth() {
+        return this.walkFrames[0] != null ? this.walkFrames[0].getWidth() : 0;
+    }
+
+    // Returns how many rows of transparent padding sit below the visible art.
+    public int getBottomPadding() {
+        return this.bottomPadding;
+    }
+
+    // Topmost y (in world coords) of the visible body, for collision checks.
+    public double getBodyTopWorld() {
+        return this.y + bodyTop;
+    }
+
+    // Bottommost y (in world coords) of the visible body, for collision checks.
+    public double getBodyBottomWorld() {
+        return this.y + (getHeight() - 1 - bottomPadding);
+    }
+
+    // Leftmost x (in world coords) of the visible body, for collision checks.
+    public double getBodyLeftWorld() {
+        return this.x + bodyLeft;
+    }
+
+    // Rightmost x (in world coords) of the visible body, for collision checks.
+    public double getBodyRightWorld() {
+        return this.x + bodyRight;
+    }
+}

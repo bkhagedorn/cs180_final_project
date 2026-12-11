@@ -16,6 +16,12 @@ class GamePanel extends JPanel {
     // A list that contains the sprites to be animated
     private final ArrayList<Sprite> sprites;
 
+    // The player sprite, remembered so it can be blinked during invincibility.
+    private Sprite playerSprite;
+    // True while the player is in its post-hit invincibility window; the
+    // player sprite blinks on screen for the duration.
+    private boolean invincible = false;
+
     // Horizontal camera offset in pixels. The world is drawn shifted left by
     // this amount so the player stays roughly centered as it moves right,
     // turning the panel into a side-scrolling viewport over a wider level.
@@ -77,6 +83,21 @@ class GamePanel extends JPanel {
         this.gameOver = gameOver;
     }
 
+    // Remembers the player sprite so paintComponent can blink it during i-frames.
+    public void setPlayerSprite(Sprite playerSprite) {
+        this.playerSprite = playerSprite;
+    }
+
+    // Sets the player's invincibility flag; while true the player blinks.
+    public void setInvincible(boolean invincible) {
+        this.invincible = invincible;
+    }
+
+    // Returns the player's invincibility flag.
+    public boolean isInvincible() {
+        return this.invincible;
+    }
+
     // Returns whether the game is over
     public boolean isGameOver() {
         return this.gameOver;
@@ -90,7 +111,16 @@ class GamePanel extends JPanel {
 
         // --- World layer (shifted by camera offset) ---
         g2.translate(-cameraX, 0);
+
+        // While the player is invincible, blink it by skipping the draw on
+        // alternating repaints (~6.25 Hz at a 64 ms timer), a classic i-frame cue.
+        boolean skipPlayer = invincible
+                && (System.nanoTime() / (64_000_000L) % 2L == 0L);
+
         for (Sprite s : sprites) {
+            if (s == playerSprite && skipPlayer) {
+                continue;
+            }
             s.draw(g2, s.getX(), s.getY(), getWidth(), getHeight());
         }
 
