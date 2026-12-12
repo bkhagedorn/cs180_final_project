@@ -150,4 +150,4 @@ Result:
 
 Verified by: Rand and tested Main.java, defeated 15 enemies and pressed C, all enemies couldn't move
 
-Went wrong: The bullets also stopped at first, which isn't something I originally intended.
+Went wrong: The bullets also stopped at first, which isn't something I originally intended. Also, the charge wouldn't go up past the first use.

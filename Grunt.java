@@ -6,9 +6,12 @@ import javax.imageio.ImageIO;
 
 /**
  * Grunt class
- * A basic walking enemy. A grunt spawns from the right side of the level and
- * walks leftward at a constant speed, always on the ground (it never uses the
- * floating platforms). Its sprite is a two-frame vertical walk-cycle sheet.
+ * A basic walking enemy. A grunt spawns from either side of the level and walks
+ * horizontally at a constant speed (leftward when it enters from the right edge,
+ * rightward when it enters from the left edge), always on the ground (it never
+ * uses the floating platforms). Its sprite is a two-frame vertical walk-cycle
+ * sheet that art-faces left; rightward grunts are drawn mirrored so they appear
+ * to walk in their direction of travel.
  * A grunt deals one point of damage to the player when the two first touch.
  *
  * @author Purdue CS
@@ -20,9 +23,16 @@ class Grunt implements Sprite {
     // Milliseconds each walk frame stays on screen; matches the player's pace.
     private static final long WALK_FRAME_MS = 1000;
 
-    // Horizontal speed in pixels/tick; always positive since the grunt
-    // walks toward the left (the game loop subtracts it).
+    // Horizontal speed in pixels/tick; always positive. The sign applied to it
+    // each move() call is chosen by the grunt's facing direction.
     private static final double WALK_SPEED = 3;
+
+    // True when the grunt walks toward the right (spawned on the left edge);
+    // false when it walks toward the left (spawned on the right edge).
+    private final boolean facingRight;
+    // Width (pixels) of a single walk frame, used to mirror the collision
+    // bounds when the sprite is drawn flipped for a right-facing grunt.
+    private final int frameWidth;
 
     // Frames sliced from the vertical walk-cycle spritesheet
     private final BufferedImage[] walkFrames;
@@ -61,13 +71,27 @@ class Grunt implements Sprite {
      * frames, and places the grunt on the ground at the given world x.
      * groundY is the top edge of the ground strip; the grunt's visible feet
      * are anchored there so it walks along the ground, never on platforms.
+     * This overload walks leftward (the original behavior) for callers that
+     * do not care about facing.
      */
     public Grunt(double x, int groundY) {
+        this(x, groundY, false);
+    }
+
+    /*
+     * Grunt constructor with explicit facing. When facingRight is true the
+     * grunt walks toward the right (spawned on the left edge of the viewport)
+     * and its sprite is drawn mirrored so it appears to move in its direction
+     * of travel; when false it walks leftward as before.
+     */
+    public Grunt(double x, int groundY, boolean facingRight) {
         BufferedImage sheet = loadImage("grunt.png");
         this.x = x;
+        this.facingRight = facingRight;
 
         // The sheet stacks its frames vertically in two equal halves
         int frameHeight = sheet.getHeight() / 2;
+        this.frameWidth = sheet.getWidth();
         this.walkFrames = new BufferedImage[2];
         for (int i = 0; i < 2; i++) {
             this.walkFrames[i] = sheet.getSubimage(0, i * frameHeight,
@@ -114,17 +138,28 @@ class Grunt implements Sprite {
     }
 
     /*
-     * Advances the grunt one tick to the left and returns its new x. The
-     * game loop uses the return value to test whether the grunt has walked
-     * past the left edge of the level and should be removed.
+     * Advances the grunt one tick along its facing direction and returns its
+     * new x. Left-facing grunts move toward the left edge; right-facing grunts
+     * move toward the right edge. The game loop uses the return value (and the
+     * body-bounds getters) to test whether the grunt has walked off the level.
      *
      * speedMultiplier scales the walk distance this tick. The player's
      * slow-bubble ability passes 0.5 to halve the grunt's speed while it is
-     * inside the bubble; the normal case passes 1.0 for full speed.
+     * inside the bubble; the normal case passes 1.0 for full speed; timestop
+     * passes 0 to freeze it in place.
      */
     public double move(double speedMultiplier) {
-        this.x -= WALK_SPEED * speedMultiplier;
+        if (this.facingRight) {
+            this.x += WALK_SPEED * speedMultiplier;
+        } else {
+            this.x -= WALK_SPEED * speedMultiplier;
+        }
         return this.x;
+    }
+
+    // True when this grunt walks toward the right (spawned on the left edge).
+    public boolean isFacingRight() {
+        return this.facingRight;
     }
 
     // Horizontal speed of the grunt, for the game loop
@@ -141,8 +176,11 @@ class Grunt implements Sprite {
     /*
      * Overrides interface draw method
      * The grunt is always walking, so the two-frame walk cycle is cycled on a
-     * time basis. The art faces left by default, which matches its movement
-     * direction, so no mirroring is needed.
+     * time basis. The art faces left by default. For a right-facing grunt the
+     * frame is drawn horizontally mirrored (about the center of the sprite box)
+     * so it visually walks in its direction of travel. The mirror is done with
+     * a temporary Graphics2D translate/scale so the sprite stays anchored at
+     * (xx, yy) and other drawing state is untouched.
      */
     @Override
     public void draw(Graphics2D g, double xx, double yy, int frameW, int frameH) {
@@ -162,7 +200,17 @@ class Grunt implements Sprite {
         BufferedImage current = this.walkFrames[this.frameIndex];
         int px = (int) xx;
         int py = (int) yy;
-        g.drawImage(current, px, py, current.getWidth(), current.getHeight(), null);
+        if (this.facingRight) {
+            Graphics2D gFlip = (Graphics2D) g.create();
+            gFlip.translate(px + current.getWidth(), py);
+            gFlip.scale(-1, 1);
+            gFlip.drawImage(current, 0, 0,
+                    current.getWidth(), current.getHeight(), null);
+            gFlip.dispose();
+        } else {
+            g.drawImage(current, px, py,
+                    current.getWidth(), current.getHeight(), null);
+        }
 
         // Keep the stored position in sync with what was drawn
         this.x = xx;
@@ -222,12 +270,19 @@ class Grunt implements Sprite {
     }
 
     // Leftmost x (in world coords) of the visible body, for collision checks.
+    // A right-facing grunt is drawn mirrored, so the opaque body shifts to the
+    // opposite side of the sprite box; we remap the offsets to match the flip.
     public double getBodyLeftWorld() {
-        return this.x + bodyLeft;
+        int left = this.facingRight
+                ? (this.frameWidth - 1 - this.bodyRight) : this.bodyLeft;
+        return this.x + left;
     }
 
     // Rightmost x (in world coords) of the visible body, for collision checks.
+    // Mirror-symmetric to getBodyLeftWorld for right-facing grunts.
     public double getBodyRightWorld() {
-        return this.x + bodyRight;
+        int right = this.facingRight
+                ? (this.frameWidth - 1 - this.bodyLeft) : this.bodyRight;
+        return this.x + right;
     }
 }

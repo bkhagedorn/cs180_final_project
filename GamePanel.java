@@ -71,9 +71,22 @@ class GamePanel extends JPanel {
     // overlay and the movement timer in Main stops advancing the player.
     private boolean gameOver = false;
 
+    // Set to true once the player has cleared the final stage; the HUD shows a
+    // victory overlay and the movement timer in Main stops advancing the player.
+    private boolean victory = false;
+
     // Set to true once the player presses Enter on the title screen. While
     // false, the panel draws a title overlay and the world stays frozen.
     private boolean started = false;
+
+    // Monotonic start time for the play-time HUD timer, captured the moment the
+    // player leaves the title screen (see setStarted) so the counter only runs
+    // during actual play. Uses System.nanoTime() for a clock-immune source.
+    private long playStartNanos = 0;
+    // Elapsed play time (ms) frozen at the instant of game over, or -1 while the
+    // timer is still running. Set in setGameOver so the counter stops once the
+    // player stops playing rather than continuing to climb on the game-over screen.
+    private long frozenPlayMillis = -1;
 
     public GamePanel(Color color) {
         sprites = new ArrayList<>();
@@ -95,6 +108,13 @@ class GamePanel extends JPanel {
     // left the level and should no longer be drawn or tracked)
     public void removeSprite(Sprite s) {
         this.sprites.remove(s);
+    }
+
+    // Removes every sprite from the panel. Used when transitioning between
+    // stages so the old level's platforms and leftover enemies are cleared
+    // before the next stage's sprites are added in the correct draw order.
+    public void clearSprites() {
+        this.sprites.clear();
     }
 
     // Sets the horizontal camera offset used to scroll the world
@@ -119,8 +139,13 @@ class GamePanel extends JPanel {
     }
 
     // Sets the game-over flag; when true, an overlay is drawn on top of the world.
+    // On the transition into game over, the play-time timer is frozen at its
+    // current value so the counter stops climbing while the overlay is shown.
     public void setGameOver(boolean gameOver) {
         this.gameOver = gameOver;
+        if (gameOver && frozenPlayMillis < 0 && started) {
+            frozenPlayMillis = System.nanoTime() - playStartNanos;
+        }
     }
 
     // Remembers the player sprite so paintComponent can blink it during i-frames
@@ -194,10 +219,53 @@ class GamePanel extends JPanel {
         return this.gameOver;
     }
 
+    // Sets the victory flag; when true a "level complete / you win" overlay is
+    // drawn on top of the world. Mirrors setGameOver but for the win state.
+    public void setVictory(boolean victory) {
+        this.victory = victory;
+        // On the transition into victory, freeze the play-time timer just like
+        // game over so the counter stops once the player has finished.
+        if (victory && frozenPlayMillis < 0 && started) {
+            frozenPlayMillis = System.nanoTime() - playStartNanos;
+        }
+    }
+
+    // Returns whether the player has cleared the final stage
+    public boolean isVictory() {
+        return this.victory;
+    }
+
+    // Resets the play-time timer to zero and resumes counting, used when the
+    // player restarts after a game over or victory so a fresh run begins with a
+    // clean clock rather than the frozen value left from the previous run.
+    public void resetPlayTimer() {
+        this.playStartNanos = System.nanoTime();
+        this.frozenPlayMillis = -1;
+    }
+
     // Sets the started flag; while false a title screen is drawn and the
-    // world is not advanced.
+    // world is not advanced. On the transition into play, the play-time timer
+    // starts counting from this moment so it only reflects actual gameplay.
     public void setStarted(boolean started) {
+        // Capture the start time only on the first transition to "started".
+        if (started && !this.started) {
+            this.playStartNanos = System.nanoTime();
+            this.frozenPlayMillis = -1;
+        }
         this.started = started;
+    }
+
+    // Returns the elapsed play time in milliseconds since the game started, or
+    // the frozen value once the game is over. Before the game has started there
+    // is no meaningful duration, so this reports 0.
+    public long getElapsedPlayMillis() {
+        if (!started) {
+            return 0;
+        }
+        if (frozenPlayMillis >= 0) {
+            return frozenPlayMillis / 1_000_000L;
+        }
+        return (System.nanoTime() - playStartNanos) / 1_000_000L;
     }
 
     // Returns whether the game has started (Enter pressed on the title screen).
@@ -256,9 +324,34 @@ class GamePanel extends JPanel {
         drawBoostIndicator(g2);
         drawSlowIndicator(g2);
         drawTimestopIndicator(g2);
+        drawTimer(g2);
         if (gameOver) {
             drawGameOver(g2);
+        } else if (victory) {
+            drawVictory(g2);
         }
+    }
+
+    // Draws a centered "YOU WIN" / final-stage-cleared message over a dimmed
+    // backdrop, shown once the player has finished the last stage.
+    private void drawVictory(Graphics2D g2) {
+        g2.setColor(new Color(0, 0, 0, 160));
+        g2.fillRect(0, 0, getWidth(), getHeight());
+
+        g2.setColor(Color.WHITE);
+        g2.setFont(new Font("Arial", Font.BOLD, 48));
+        FontMetrics fm = g2.getFontMetrics();
+        String msg = "YOU WIN!";
+        int x = (getWidth() - fm.stringWidth(msg)) / 2;
+        int y = getHeight() / 2 + fm.getAscent() / 3;
+        g2.drawString(msg, x, y);
+
+        // Restart prompt, centered just below the victory message.
+        g2.setFont(new Font("Arial", Font.PLAIN, 28));
+        FontMetrics pf = g2.getFontMetrics();
+        String restart = "Press R to Restart";
+        int rx = (getWidth() - pf.stringWidth(restart)) / 2;
+        g2.drawString(restart, rx, y + pf.getHeight() + 12);
     }
 
     // Draws the title screen: a full-panel gradient backdrop, the game name
@@ -302,6 +395,13 @@ class GamePanel extends JPanel {
         int x = (getWidth() - fm.stringWidth(msg)) / 2;
         int y = getHeight() / 2 + fm.getAscent() / 3;
         g2.drawString(msg, x, y);
+
+        // Restart prompt, centered just below the game-over message.
+        g2.setFont(new Font("Arial", Font.PLAIN, 28));
+        FontMetrics pf = g2.getFontMetrics();
+        String restart = "Press R to Restart";
+        int rx = (getWidth() - pf.stringWidth(restart)) / 2;
+        g2.drawString(restart, rx, y + pf.getHeight() + 12);
     }
 
     // Draws the speed-boost ability state in the top-left corner. When the
@@ -466,12 +566,8 @@ class GamePanel extends JPanel {
         } else if (timestopReady) {
             label = "[C] TIME STOP";
             accent = new Color(90, 220, 120);
-        } else if (timestopCharge >= TIMESTOP_CHARGE_REQUIRED) {
-            // Fully charged but on cooldown: charge bar is full, not yet usable.
-            label = "[C] COOLDOWN";
-            accent = new Color(150, 150, 150);
-            showBar = true;
         } else {
+            // Not yet fully charged (there is no post-use cooldown).
             label = "[C] CHARGE";
             accent = new Color(150, 150, 150);
             showBar = true;
@@ -577,6 +673,39 @@ class GamePanel extends JPanel {
             g2.drawString("\u2665", textX, textY);
             textX += fm.stringWidth("\u2665");
         }
+    }
+
+    // Draws the elapsed play time as a centered "MM:SS" pill at the top of the
+    // screen. The timer only advances once the player has left the title screen
+    // (see setStarted) and freezes when the game ends (see setGameOver), so it
+    // always reflects how long the player has actually been playing.
+    private void drawTimer(Graphics2D g2) {
+        final int margin = 16;
+        final int pad = 8;
+
+        long totalSeconds = getElapsedPlayMillis() / 1000L;
+        long minutes = totalSeconds / 60;
+        long seconds = totalSeconds % 60;
+        String label = String.format("\u23F1 %02d:%02d", minutes, seconds);
+
+        g2.setFont(new Font("Arial", Font.BOLD, 20));
+        FontMetrics fm = g2.getFontMetrics();
+
+        int strWidth = fm.stringWidth(label);
+        int strHeight = fm.getHeight();
+        int pillW = strWidth + pad * 2;
+        int pillH = strHeight + pad;
+        // Horizontally centered along the top edge, using the same top margin
+        // as the other HUD pills.
+        int x = (getWidth() - pillW) / 2;
+        int y = margin;
+
+        // Semi-transparent background pill for readability over any game art
+        g2.setColor(new Color(0, 0, 0, 140));
+        g2.fillRoundRect(x, y, pillW, pillH, 12, 12);
+
+        g2.setColor(Color.WHITE);
+        g2.drawString(label, x + pad, y + pad / 2 + fm.getAscent());
     }
 
 }
