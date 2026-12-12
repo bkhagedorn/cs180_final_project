@@ -40,6 +40,9 @@ class Grunt implements Sprite {
     private final int bodyTop;
     private final int bodyLeft;
     private final int bodyRight;
+    // When true the grunt's walk-cycle animation is frozen (the timestop
+    // ultimate). The game loop also stops advancing its position while paused.
+    private boolean paused = false;
 
     /*
      * Reads an image file and returns it, exiting loudly if the file is missing
@@ -129,6 +132,12 @@ class Grunt implements Sprite {
         return WALK_SPEED;
     }
 
+    // Freezes (true) or unfreezes (false) the grunt's walk-cycle animation. The
+    // timestop ultimate sets this while active so the sprite stops in place.
+    public void setPaused(boolean paused) {
+        this.paused = paused;
+    }
+
     /*
      * Overrides interface draw method
      * The grunt is always walking, so the two-frame walk cycle is cycled on a
@@ -137,14 +146,17 @@ class Grunt implements Sprite {
      */
     @Override
     public void draw(Graphics2D g, double xx, double yy, int frameW, int frameH) {
-        // Advance the walk cycle only after WALK_FRAME_MS real time has elapsed
+        // Advance the walk cycle only after WALK_FRAME_MS real time has elapsed.
+        // While paused (timestop), the animation is frozen on the current frame.
         long now = System.nanoTime();
-        if (this.lastFrameTime == 0) {
-            this.lastFrameTime = now;
-        }
-        if (now - this.lastFrameTime >= WALK_FRAME_MS * 1_000_000L) {
-            this.lastFrameTime = now;
-            this.frameIndex = (this.frameIndex + 1) % this.walkFrames.length;
+        if (!this.paused) {
+            if (this.lastFrameTime == 0) {
+                this.lastFrameTime = now;
+            }
+            if (now - this.lastFrameTime >= WALK_FRAME_MS * 1_000_000L) {
+                this.lastFrameTime = now;
+                this.frameIndex = (this.frameIndex + 1) % this.walkFrames.length;
+            }
         }
 
         BufferedImage current = this.walkFrames[this.frameIndex];

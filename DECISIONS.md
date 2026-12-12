@@ -139,3 +139,15 @@ Result:
 Verified by: Ran and tested Main.java, same with last entry
 
 Went wrong: Bubble radius was quite small at first, so I manually edited the value to be bigger
+
+
+# Entry 10 - Twist, part 3
+Prompt(s):
+- "The player will have an "timestop ultimate" that will completely stop the movement of everything other than the player character. The ability needs to be charged up, which is done by defeating an enemy. The ability required 15 enemies before it can be used by pressing C. After it is used, it lasts for 5 second, with a 10 second cooldown before it can start being charged again."
+
+Result:
+- Accepted all diffs; as with the previous twists, it added the code so that the player can stop the movement of all enemies whenever the C key is pressed and 15 enemies have been defeated, alongside adding it next to the other abilities in the UI.
+
+Verified by: Rand and tested Main.java, defeated 15 enemies and pressed C, all enemies couldn't move
+
+Went wrong: The bullets also stopped at first, which isn't something I originally intended.

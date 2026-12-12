@@ -50,6 +50,9 @@ class Mag implements Sprite {
     private boolean facingLeft = false;
     // Remaining hits the mag can take before being defeated
     private int health = MAX_HEALTH;
+    // When true the mag's walk-cycle animation is frozen (the timestop
+    // ultimate). The game loop also stops advancing its position while paused.
+    private boolean paused = false;
 
     /*
      * Reads an image file and returns it, exiting loudly if the file is missing
@@ -157,6 +160,12 @@ class Mag implements Sprite {
         return WALK_SPEED;
     }
 
+    // Freezes (true) or unfreezes (false) the mag's walk-cycle animation. The
+    // timestop ultimate sets this while active so the sprite stops in place.
+    public void setPaused(boolean paused) {
+        this.paused = paused;
+    }
+
     /*
      * Applies one bullet hit to the mag and returns true if the hit defeats
      * it (health reached 0), false if it survives.
@@ -173,14 +182,17 @@ class Mag implements Sprite {
      */
     @Override
     public void draw(Graphics2D g, double xx, double yy, int frameW, int frameH) {
-        // Advance the walk cycle only after WALK_FRAME_MS real time has elapsed
+        // Advance the walk cycle only after WALK_FRAME_MS real time has elapsed.
+        // While paused (timestop), the animation is frozen on the current frame.
         long now = System.nanoTime();
-        if (this.lastFrameTime == 0) {
-            this.lastFrameTime = now;
-        }
-        if (now - this.lastFrameTime >= WALK_FRAME_MS * 1_000_000L) {
-            this.lastFrameTime = now;
-            this.frameIndex = (this.frameIndex + 1) % this.walkFrames.length;
+        if (!this.paused) {
+            if (this.lastFrameTime == 0) {
+                this.lastFrameTime = now;
+            }
+            if (now - this.lastFrameTime >= WALK_FRAME_MS * 1_000_000L) {
+                this.lastFrameTime = now;
+                this.frameIndex = (this.frameIndex + 1) % this.walkFrames.length;
+            }
         }
 
         BufferedImage current = this.walkFrames[this.frameIndex];

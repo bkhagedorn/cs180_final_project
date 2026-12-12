@@ -44,6 +44,20 @@ class GamePanel extends JPanel {
     // radius so the drawn circle matches the area where enemies are slowed.
     public static final int SLOW_BUBBLE_RADIUS = 200;
 
+    // Enemies defeated required to fully charge the timestop ultimate. The
+    // charge increments on each enemy kill and must reach this value before
+    // the ability can be activated with the C key.
+    public static final int TIMESTOP_CHARGE_REQUIRED = 15;
+    // Current timestop charge, 0..TIMESTOP_CHARGE_REQUIRED. Mirrored here from
+    // Main so the HUD can show a progress bar; the gameplay truth lives in Main.
+    private int timestopCharge = 0;
+    // True while the timestop ultimate is active; the world is tinted and all
+    // non-player sprites are frozen.
+    private boolean timestopActive = false;
+    // True when the timestop can be activated (fully charged, not active, not
+    // on cooldown). Drives the HUD label color.
+    private boolean timestopReady = false;
+
     // Horizontal camera offset in pixels. The world is drawn shifted left by
     // this amount so the player stays roughly centered as it moves right,
     // turning the panel into a side-scrolling viewport over a wider level.
@@ -146,6 +160,35 @@ class GamePanel extends JPanel {
         this.slowReady = slowReady;
     }
 
+    // Sets the current timestop charge (0..TIMESTOP_CHARGE_REQUIRED), mirrored
+    // from Main so the HUD can render the charge bar. Clamped to the valid range.
+    public void setTimestopCharge(int charge) {
+        this.timestopCharge = Math.max(0,
+                Math.min(charge, TIMESTOP_CHARGE_REQUIRED));
+    }
+
+    // Returns the current timestop charge.
+    public int getTimestopCharge() {
+        return this.timestopCharge;
+    }
+
+    // Sets whether the timestop ultimate is currently active (drives the
+    // on-screen freeze tint and the HUD indicator).
+    public void setTimestopActive(boolean timestopActive) {
+        this.timestopActive = timestopActive;
+    }
+
+    // Sets whether the timestop can be activated (fully charged, off cooldown).
+    public void setTimestopReady(boolean timestopReady) {
+        this.timestopReady = timestopReady;
+    }
+
+    // Returns whether the timestop ultimate is currently active. Other game
+    // logic (e.g. Main) does not rely on this, but it keeps the flag readable.
+    public boolean isTimestopActive() {
+        return this.timestopActive;
+    }
+
     // Returns whether the game is over
     public boolean isGameOver() {
         return this.gameOver;
@@ -204,9 +247,15 @@ class GamePanel extends JPanel {
 
         // --- HUD layer (screen space, not affected by camera scroll) ---
         g2.setTransform(new AffineTransform());
+        // While the timestop ultimate is active, wash the whole viewport with a
+        // cold tint and a glowing border to signal that the world is frozen.
+        if (timestopActive) {
+            drawTimestopOverlay(g2);
+        }
         drawHealthIndicator(g2);
         drawBoostIndicator(g2);
         drawSlowIndicator(g2);
+        drawTimestopIndicator(g2);
         if (gameOver) {
             drawGameOver(g2);
         }
@@ -347,6 +396,130 @@ class GamePanel extends JPanel {
 
         g2.setColor(accent);
         g2.drawString(label, margin + pad, top + pad / 2 + fm.getAscent());
+    }
+
+    // Washes the whole viewport with a cold, desaturated tint and a glowing
+    // edge-to-edge border while the timestop ultimate is active, so it is
+    // unmistakable that the world (everything except the player) is frozen.
+    // This always draws in screen space, independent of the camera scroll, and
+    // fills the component's exact bounds so no part of the viewport is missed.
+    private void drawTimestopOverlay(Graphics2D g2) {
+        // Guarantee screen-space (identity) drawing so the tint maps 1:1 to the
+        // viewport regardless of how the world layer left the transform.
+        AffineTransform oldTx = g2.getTransform();
+        g2.setTransform(new AffineTransform());
+
+        // Use the precise component size (not the viewport constant) so the
+        // tint still fully covers the window if it is ever resized.
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) {
+            g2.setTransform(oldTx);
+            return;
+        }
+
+        Composite old = g2.getComposite();
+        // Cold-blue wash across the entire viewport, strong enough to read as a
+        // freeze effect over both bright sky and dark sprites.
+        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.32f));
+        g2.setColor(new Color(140, 195, 255));
+        g2.fillRect(0, 0, w, h);
+
+        // Glowing border drawn flush with the true viewport edges. A thick outer
+        // line plus a thinner bright inner line frame the whole screen edge to
+        // edge so the freeze is clearly bounded on every side.
+        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.95f));
+        g2.setStroke(new BasicStroke(8f));
+        g2.setColor(new Color(120, 180, 255));
+        g2.drawRect(0, 0, w - 1, h - 1);
+        g2.setStroke(new BasicStroke(2f));
+        g2.setColor(new Color(210, 238, 255));
+        g2.drawRect(4, 4, w - 9, h - 9);
+
+        g2.setComposite(old);
+        g2.setTransform(oldTx);
+    }
+
+    // Draws the timestop ultimate's state in the top-left corner, stacked below
+    // the slow indicator. While charging it shows a "[C]" progress bar toward
+    // TIMESTOP_CHARGE_REQUIRED; when ready a green label invites activation;
+    // while active a bright label shows; during cooldown a gray label shows.
+    private void drawTimestopIndicator(Graphics2D g2) {
+        final int margin = 16;
+        final int pad = 8;
+        // Stack this pill beneath the slow pill (which already stacks below boost).
+        final int yOffset = 88;
+        final int barWidth = 120;
+        final int barHeight = 10;
+        // Gap between the charge bar and its numeric readout ("12/15").
+        final int readoutGap = 8;
+
+        g2.setFont(new Font("Arial", Font.BOLD, 20));
+        FontMetrics fm = g2.getFontMetrics();
+
+        String label;
+        Color accent;
+        boolean showBar = false;
+        if (timestopActive) {
+            label = "\u23F8 TIME STOP!";
+            accent = new Color(190, 230, 255);
+        } else if (timestopReady) {
+            label = "[C] TIME STOP";
+            accent = new Color(90, 220, 120);
+        } else if (timestopCharge >= TIMESTOP_CHARGE_REQUIRED) {
+            // Fully charged but on cooldown: charge bar is full, not yet usable.
+            label = "[C] COOLDOWN";
+            accent = new Color(150, 150, 150);
+            showBar = true;
+        } else {
+            label = "[C] CHARGE";
+            accent = new Color(150, 150, 150);
+            showBar = true;
+        }
+
+        // Measure the small-font numeric readout up front so the pill can be
+        // sized to contain the widest row (the bar + readout when charging).
+        g2.setFont(new Font("Arial", Font.BOLD, 12));
+        FontMetrics smallFm = g2.getFontMetrics();
+        String count = timestopCharge + "/" + TIMESTOP_CHARGE_REQUIRED;
+        int readoutWidth = smallFm.stringWidth(count);
+
+        int strWidth = fm.stringWidth(label);
+        int strHeight = fm.getHeight();
+        int top = margin + yOffset;
+
+        // Row widths inside the pill; the background must fit the widest one so
+        // nothing spills past the edge.
+        int barRowWidth = showBar ? (barWidth + readoutGap + readoutWidth) : 0;
+        int contentWidth = Math.max(strWidth, barRowWidth);
+
+        // Semi-transparent background pill sized to its actual contents.
+        int pillW = contentWidth + pad * 2;
+        int pillH = strHeight + pad + (showBar ? barHeight + 6 : 0);
+        g2.setColor(new Color(0, 0, 0, 140));
+        g2.fillRoundRect(margin, top, pillW, pillH, 12, 12);
+
+        g2.setFont(new Font("Arial", Font.BOLD, 20));
+        g2.setColor(accent);
+        g2.drawString(label, margin + pad, top + pad / 2 + fm.getAscent());
+
+        if (showBar) {
+            int barX = margin + pad;
+            int barY = top + pad / 2 + fm.getHeight() + 4;
+            // Track
+            g2.setColor(new Color(60, 60, 60));
+            g2.fillRoundRect(barX, barY, barWidth, barHeight, 5, 5);
+            // Fill proportional to current charge
+            int filled = (int) Math.round((double) barWidth * timestopCharge
+                    / TIMESTOP_CHARGE_REQUIRED);
+            g2.setColor(new Color(190, 230, 255));
+            g2.fillRoundRect(barX, barY, filled, barHeight, 5, 5);
+            // Numeric readout like "12/15", vertically centered on the bar
+            g2.setFont(new Font("Arial", Font.BOLD, 12));
+            g2.setColor(Color.WHITE);
+            g2.drawString(count, barX + barWidth + readoutGap,
+                    barY + (barHeight - smallFm.getHeight()) / 2 + smallFm.getAscent());
+        }
     }
 
     // Draws fading ghost copies of the player trailing behind it while the

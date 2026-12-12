@@ -94,6 +94,19 @@ public class Main {
     // Number of movement ticks before the slow bubble can be activated again
     private static final int SLOW_COOLDOWN_TICKS = SLOW_COOLDOWN_MS / MOVE_INTERVAL;
 
+    // How long (ms) the timestop ultimate freezes the world once activated
+    private static final int TIMESTOP_DURATION_MS = 5000;
+
+    // Number of movement ticks the timestop remains active
+    private static final int TIMESTOP_DURATION_TICKS = TIMESTOP_DURATION_MS / MOVE_INTERVAL;
+
+    // How long (ms) the player must wait after a timestop ends before it can
+    // begin charging again.
+    private static final int TIMESTOP_COOLDOWN_MS = 10000;
+
+    // Number of movement ticks before the timestop can start being charged again
+    private static final int TIMESTOP_COOLDOWN_TICKS = TIMESTOP_COOLDOWN_MS / MOVE_INTERVAL;
+
     // Main method for the program
     public static void main(String[] args) {
         // Run the GUI
@@ -212,6 +225,23 @@ public class Main {
             // initial press triggers the slow bubble (auto-repeat suppressed).
             final boolean[] xHeld = {false};
 
+            // Current timestop charge: number of enemies defeated since the last
+            // activation. Must reach TIMESTOP_CHARGE_REQUIRED before it can be
+            // used, and is reset to 0 when the ability fires.
+            final int[] timestopCharge = {0};
+
+            // Remaining ticks of the timestop freeze; while > 0 every non-player
+            // sprite is frozen in place. Decrement in the movement timer.
+            final int[] timestopTicks = {0};
+
+            // Remaining ticks of the post-timestop cooldown; while > 0 the
+            // ability cannot begin charging again. Decrement in the timer.
+            final int[] timestopCooldownTicks = {0};
+
+            // Tracks whether the C key is currently held so that only the
+            // initial press triggers timestop (auto-repeat suppressed).
+            final boolean[] cHeld = {false};
+
             // Track which arrow keys are currently held down so movement is
             // continuous and not limited by the OS keyboard auto-repeat delay.
             java.util.Set<Integer> heldKeys = new java.util.HashSet<>();
@@ -274,6 +304,19 @@ public class Main {
                             slowTicks[0] = SLOW_DURATION_TICKS;
                         }
                     }
+
+                    // Activate the timestop ultimate on the C key's initial press
+                    // only, and only when the charge is full (TIMESTOP_CHARGE_REQUIRED
+                    // enemies defeated), no timestop is active, and the cooldown has
+                    // expired. Activating consumes the charge. Auto-repeat suppressed.
+                    if (code == KeyEvent.VK_C && !cHeld[0]) {
+                        cHeld[0] = true;
+                        if (timestopTicks[0] <= 0 && timestopCooldownTicks[0] <= 0
+                                && timestopCharge[0] >= GamePanel.TIMESTOP_CHARGE_REQUIRED) {
+                            timestopTicks[0] = TIMESTOP_DURATION_TICKS;
+                            timestopCharge[0] = 0;
+                        }
+                    }
                 }
 
                 @Override
@@ -290,6 +333,10 @@ public class Main {
                     // Clear the flag so the next X press can activate again.
                     if (e.getKeyCode() == KeyEvent.VK_X) {
                         xHeld[0] = false;
+                    }
+                    // Clear the flag so the next C press can activate again.
+                    if (e.getKeyCode() == KeyEvent.VK_C) {
+                        cHeld[0] = false;
                     }
                 }
             });
@@ -347,11 +394,45 @@ public class Main {
                 panel.setSlowActive(slowTicks[0] > 0);
                 panel.setSlowReady(slowTicks[0] <= 0 && slowCooldownTicks[0] <= 0);
 
+                // Timestop-ultimate lifecycle: count down the active freeze. When
+                // it expires, start the cooldown; when the cooldown expires the
+                // ability can begin charging again (kill-based charge is gated on
+                // the cooldown further down). While active, timestopOn is true and
+                // the enemy loops below stop moving and stop damaging the player.
+                // Push state to the panel so the on-screen freeze tint and the
+                // charge/cooldown HUD stay in sync.
+                if (timestopTicks[0] > 0) {
+                    timestopTicks[0]--;
+                    if (timestopTicks[0] == 0) {
+                        timestopCooldownTicks[0] = TIMESTOP_COOLDOWN_TICKS;
+                    }
+                } else if (timestopCooldownTicks[0] > 0) {
+                    timestopCooldownTicks[0]--;
+                }
+                final boolean timestopOn = timestopTicks[0] > 0;
+                panel.setTimestopActive(timestopOn);
+                panel.setTimestopCharge(timestopCharge[0]);
+                panel.setTimestopReady(timestopCharge[0]
+                        >= GamePanel.TIMESTOP_CHARGE_REQUIRED
+                        && !timestopOn && timestopCooldownTicks[0] <= 0);
+
+                // Freeze/unfreeze enemy walk-cycle animations so they visually
+                // stop with the rest of the world during the timestop.
+                for (Grunt g : grunts) {
+                    g.setPaused(timestopOn);
+                }
+                for (Mag m : mags) {
+                    m.setPaused(timestopOn);
+                }
+
                 // Bullet lifecycle: advance each bullet one tick, and remove any
                 // that have traveled past the level's horizontal bounds. Iterate
                 // in reverse so removing from the list is safe while looping.
                 for (int i = bullets.size() - 1; i >= 0; i--) {
                     Bullet b = bullets.get(i);
+                    // Bullets are intentionally NOT frozen by the timestop
+                    // ultimate: they keep traveling while enemies are stopped,
+                    // letting the player shoot during the freeze window.
                     b.move();
                     if (b.getX() < -BULLET_WIDTH || b.getX() > stage.getLevelWidth()) {
                         panel.removeSprite(b);
@@ -476,6 +557,11 @@ public class Main {
                             gruntMult = SLOW_MULTIPLIER;
                         }
                     }
+                    // Timestop freezes all non-player motion: a zero multiplier
+                    // leaves the grunt's position unchanged this tick.
+                    if (timestopOn) {
+                        gruntMult = 0;
+                    }
                     g.move(gruntMult);
                     if (g.getBodyRightWorld() < 0) {
                         panel.removeSprite(g);
@@ -483,14 +569,16 @@ public class Main {
                         continue;
                     }
                     // A grunt can hurt the player multiple times, but only
-                    // while the player is not in its invincibility window.
+                    // while the player is not in its invincibility window and
+                    // the world is not frozen by the timestop ultimate.
                     double pTop = player.getY();
                     double pBottom = player.getY() + feetH;
                     boolean overlapX = g.getBodyRightWorld() > bodyL
                             && g.getBodyLeftWorld() < bodyR;
                     boolean overlapY = g.getBodyBottomWorld() > pTop
                             && g.getBodyTopWorld() < pBottom;
-                    if (overlapX && overlapY && invincibleTicks[0] <= 0) {
+                    if (overlapX && overlapY && invincibleTicks[0] <= 0
+                            && !timestopOn) {
                         takePlayerHit(panel, playerHealth, invincibleTicks);
                     }
                 }
@@ -535,16 +623,23 @@ public class Main {
                             magMult = SLOW_MULTIPLIER;
                         }
                     }
+                    // Timestop freezes all non-player motion: a zero multiplier
+                    // leaves the mag's position unchanged this tick.
+                    if (timestopOn) {
+                        magMult = 0;
+                    }
                     m.move(magMult);
                     // A mag can hurt the player multiple times, but only
-                    // while the player is not in its invincibility window.
+                    // while the player is not in its invincibility window and
+                    // the world is not frozen by the timestop ultimate.
                     double pTop = player.getY();
                     double pBottom = player.getY() + feetH;
                     boolean overlapX = m.getBodyRightWorld() > bodyL
                             && m.getBodyLeftWorld() < bodyR;
                     boolean overlapY = m.getBodyBottomWorld() > pTop
                             && m.getBodyTopWorld() < pBottom;
-                    if (overlapX && overlapY && invincibleTicks[0] <= 0) {
+                    if (overlapX && overlapY && invincibleTicks[0] <= 0
+                            && !timestopOn) {
                         takePlayerHit(panel, playerHealth, invincibleTicks);
                     }
                 }
@@ -571,6 +666,13 @@ public class Main {
                             // Grunt defeated: remove it from the world and list
                             panel.removeSprite(g);
                             grunts.remove(j);
+                            // Defeating an enemy charges the timestop ultimate by
+                            // one. Charging only accrues once the post-use cooldown
+                            // has fully expired and no timestop is running.
+                            if (!timestopOn && timestopCooldownTicks[0] <= 0) {
+                                timestopCharge[0] = Math.min(timestopCharge[0] + 1,
+                                        GamePanel.TIMESTOP_CHARGE_REQUIRED);
+                            }
                             // Bullet consumed: it can only hit once
                             panel.removeSprite(b);
                             bullets.remove(i);
@@ -594,6 +696,16 @@ public class Main {
                                     // Mag defeated: remove it from the world and list
                                     panel.removeSprite(m);
                                     mags.remove(j);
+                                    // Defeating an enemy charges the timestop
+                                    // ultimate by one. Charging only accrues once
+                                    // the post-use cooldown has fully expired and
+                                    // no timestop is running.
+                                    if (!timestopOn
+                                            && timestopCooldownTicks[0] <= 0) {
+                                        timestopCharge[0] = Math.min(
+                                                timestopCharge[0] + 1,
+                                                GamePanel.TIMESTOP_CHARGE_REQUIRED);
+                                    }
                                 }
                                 // Bullet consumed: it can only hit once
                                 panel.removeSprite(b);
