@@ -79,6 +79,21 @@ public class Main {
     // Number of movement ticks before the boost can be activated again
     private static final int SPEED_BOOST_COOLDOWN_TICKS = SPEED_BOOST_COOLDOWN_MS / MOVE_INTERVAL;
 
+    // Multiplier applied to enemy speed while inside the slow bubble (0.5x)
+    private static final double SLOW_MULTIPLIER = 0.5;
+
+    // How long (ms) the slow bubble lasts once activated
+    private static final int SLOW_DURATION_MS = 5000;
+
+    // Number of movement ticks the slow bubble remains active
+    private static final int SLOW_DURATION_TICKS = SLOW_DURATION_MS / MOVE_INTERVAL;
+
+    // How long (ms) the player must wait after the slow bubble ends before reusing it
+    private static final int SLOW_COOLDOWN_MS = 10000;
+
+    // Number of movement ticks before the slow bubble can be activated again
+    private static final int SLOW_COOLDOWN_TICKS = SLOW_COOLDOWN_MS / MOVE_INTERVAL;
+
     // Main method for the program
     public static void main(String[] args) {
         // Run the GUI
@@ -185,6 +200,18 @@ public class Main {
             // initial press triggers a boost (auto-repeat is suppressed).
             final boolean[] zHeld = {false};
 
+            // Remaining ticks of the slow bubble; while > 0, enemies within the
+            // bubble's radius move at SLOW_MULTIPLIER. Decrement in the timer.
+            final int[] slowTicks = {0};
+
+            // Remaining ticks of the post-slow cooldown; while > 0 the slow
+            // bubble cannot be reactivated. Decrement in the movement timer.
+            final int[] slowCooldownTicks = {0};
+
+            // Tracks whether the X key is currently held so that only the
+            // initial press triggers the slow bubble (auto-repeat suppressed).
+            final boolean[] xHeld = {false};
+
             // Track which arrow keys are currently held down so movement is
             // continuous and not limited by the OS keyboard auto-repeat delay.
             java.util.Set<Integer> heldKeys = new java.util.HashSet<>();
@@ -237,6 +264,16 @@ public class Main {
                             boostTicks[0] = SPEED_BOOST_DURATION_TICKS;
                         }
                     }
+
+                    // Activate the slow bubble on the X key's initial press only,
+                    // but only when no slow is already active and the cooldown has
+                    // expired. Auto-repeat presses are suppressed by xHeld.
+                    if (code == KeyEvent.VK_X && !xHeld[0]) {
+                        xHeld[0] = true;
+                        if (slowTicks[0] <= 0 && slowCooldownTicks[0] <= 0) {
+                            slowTicks[0] = SLOW_DURATION_TICKS;
+                        }
+                    }
                 }
 
                 @Override
@@ -249,6 +286,10 @@ public class Main {
                     // Clear the flag so the next Z press can activate again.
                     if (e.getKeyCode() == KeyEvent.VK_Z) {
                         zHeld[0] = false;
+                    }
+                    // Clear the flag so the next X press can activate again.
+                    if (e.getKeyCode() == KeyEvent.VK_X) {
+                        xHeld[0] = false;
                     }
                 }
             });
@@ -290,6 +331,21 @@ public class Main {
                 }
                 panel.setBoostActive(boostTicks[0] > 0);
                 panel.setBoostReady(boostTicks[0] <= 0 && cooldownTicks[0] <= 0);
+
+                // Slow-bubble lifecycle: count down the active bubble. When it
+                // expires, start the cooldown. When the cooldown expires the
+                // bubble can be activated again. Push the state to the panel so
+                // the bubble overlay and its HUD indicator stay in sync.
+                if (slowTicks[0] > 0) {
+                    slowTicks[0]--;
+                    if (slowTicks[0] == 0) {
+                        slowCooldownTicks[0] = SLOW_COOLDOWN_TICKS;
+                    }
+                } else if (slowCooldownTicks[0] > 0) {
+                    slowCooldownTicks[0]--;
+                }
+                panel.setSlowActive(slowTicks[0] > 0);
+                panel.setSlowReady(slowTicks[0] <= 0 && slowCooldownTicks[0] <= 0);
 
                 // Bullet lifecycle: advance each bullet one tick, and remove any
                 // that have traveled past the level's horizontal bounds. Iterate
@@ -395,13 +451,32 @@ public class Main {
                     panel.addSprite(g);
                 }
 
+                // While the slow bubble is active, its center tracks the
+                // player's visible body; enemies whose center falls within the
+                // bubble radius move at SLOW_MULTIPLIER this tick. The radius
+                // matches GamePanel.SLOW_BUBBLE_RADIUS so the drawn circle and
+                // the slowed area line up.
+                boolean bubbleOn = slowTicks[0] > 0;
+                double bubbleCx = player.getX() + player.getWidth() / 2.0;
+                double bubbleCy = player.getY() + feetH / 2.0;
+                double bubbleR2 = (double) GamePanel.SLOW_BUBBLE_RADIUS
+                        * GamePanel.SLOW_BUBBLE_RADIUS;
+
                 // Grunt lifecycle: advance each grunt one tick to the left and
                 // remove any that have walked off the left edge of the level.
                 // On first contact with the player, a grunt deals one hit.
                 // Iterate in reverse so removing from the list is safe.
                 for (int i = grunts.size() - 1; i >= 0; i--) {
                     Grunt g = grunts.get(i);
-                    g.move();
+                    double gruntMult = 1.0;
+                    if (bubbleOn) {
+                        double gx = g.getX() + g.getWidth() / 2.0 - bubbleCx;
+                        double gy = g.getY() + g.getHeight() / 2.0 - bubbleCy;
+                        if (gx * gx + gy * gy <= bubbleR2) {
+                            gruntMult = SLOW_MULTIPLIER;
+                        }
+                    }
+                    g.move(gruntMult);
                     if (g.getBodyRightWorld() < 0) {
                         panel.removeSprite(g);
                         grunts.remove(i);
@@ -452,7 +527,15 @@ public class Main {
                 // from the list is safe.
                 for (int i = mags.size() - 1; i >= 0; i--) {
                     Mag m = mags.get(i);
-                    m.move();
+                    double magMult = 1.0;
+                    if (bubbleOn) {
+                        double mx = m.getX() + m.getWidth() / 2.0 - bubbleCx;
+                        double my = m.getY() + m.getHeight() / 2.0 - bubbleCy;
+                        if (mx * mx + my * my <= bubbleR2) {
+                            magMult = SLOW_MULTIPLIER;
+                        }
+                    }
+                    m.move(magMult);
                     // A mag can hurt the player multiple times, but only
                     // while the player is not in its invincibility window.
                     double pTop = player.getY();

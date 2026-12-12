@@ -234,6 +234,45 @@ class PixelSprite implements Sprite {
         return this.x + col;
     }
 
+    /*
+     * Draws a semi-transparent ghost copy of the player's current frame offset
+     * by (offsetX, offsetY), used for the speed-boost afterimage trail. The
+     * frame is chosen from the current animation state (moving vs idle) but
+     * this method does NOT advance the walk cycle or mutate the position, so it
+     * can be called multiple times per repaint without disturbing the real
+     * sprite. When facing left the frame is mirrored to match the main draw.
+     */
+    public void drawAfterimage(Graphics2D g, double alpha, double offsetX, double offsetY) {
+        if (alpha <= 0.0) {
+            return;
+        }
+        // Show the movement frame while the position is changing, idle otherwise
+        boolean moving = (this.x != lastX) || (this.y != lastY);
+        BufferedImage current = moving
+                ? this.moveFrames[this.frameIndex]
+                : this.idleFrame;
+
+        Composite old = g.getComposite();
+        g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,
+                (float) Math.min(1.0, alpha)));
+
+        int px = (int) (this.x + offsetX);
+        int py = (int) (this.y + offsetY);
+
+        if (facingLeft) {
+            Graphics2D flipped = (Graphics2D) g.create();
+            AffineTransform at =
+                    AffineTransform.getTranslateInstance(px + current.getWidth(), py);
+            at.scale(-1, 1);
+            flipped.drawImage(current, at, null);
+            flipped.dispose();
+        } else {
+            g.drawImage(current, px, py, current.getWidth(), current.getHeight(), null);
+        }
+
+        g.setComposite(old);
+    }
+
     // Method to set the horizontal facing. Pass true to mirror the sprite so it
     // faces left; pass false for the default right-facing orientation.
     public void setFacingLeft(boolean facingLeft) {

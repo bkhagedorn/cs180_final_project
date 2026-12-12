@@ -16,16 +16,33 @@ class GamePanel extends JPanel {
     // A list that contains the sprites to be animated
     private final ArrayList<Sprite> sprites;
 
-    // The player sprite, remembered so it can be blinked during invincibility.
-    private Sprite playerSprite;
+    // The player sprite, remembered so it can be blinked during invincibility
+    // and so the boost afterimage trail can read its facing.
+    private PixelSprite playerSprite;
     // True while the player is in its post-hit invincibility window; the
     // player sprite blinks on screen for the duration.
     private boolean invincible = false;
+
+    // Number of fading ghost copies drawn behind the player while boosting.
+    private static final int BOOST_TRAIL_COUNT = 5;
+    // Horizontal gap (pixels) between successive ghost copies.
+    private static final int BOOST_TRAIL_SPACING = 12;
+    // Opacity of the ghost copy nearest the player; later copies fade out.
+    private static final float BOOST_TRAIL_MAX_ALPHA = 0.45f;
 
     // True while the speed-boost ability is active; the HUD shows a boost bar.
     private boolean boostActive = false;
     // True when the speed boost is available (not active, not on cooldown).
     private boolean boostReady = true;
+
+    // True while the slow-bubble ability is active; the world shows a light
+    // blue bubble around the player and the HUD shows the ability state.
+    private boolean slowActive = false;
+    // True when the slow bubble is available (not active, not on cooldown).
+    private boolean slowReady = true;
+    // Radius (pixels) of the slow bubble, also used as the ability's effect
+    // radius so the drawn circle matches the area where enemies are slowed.
+    public static final int SLOW_BUBBLE_RADIUS = 200;
 
     // Horizontal camera offset in pixels. The world is drawn shifted left by
     // this amount so the player stays roughly centered as it moves right,
@@ -92,8 +109,9 @@ class GamePanel extends JPanel {
         this.gameOver = gameOver;
     }
 
-    // Remembers the player sprite so paintComponent can blink it during i-frames.
-    public void setPlayerSprite(Sprite playerSprite) {
+    // Remembers the player sprite so paintComponent can blink it during i-frames
+    // and draw the boost afterimage trail behind it.
+    public void setPlayerSprite(PixelSprite playerSprite) {
         this.playerSprite = playerSprite;
     }
 
@@ -115,6 +133,17 @@ class GamePanel extends JPanel {
     // Sets whether the speed boost is available (off cooldown, not active).
     public void setBoostReady(boolean boostReady) {
         this.boostReady = boostReady;
+    }
+
+    // Sets whether the slow bubble is currently active (drives the bubble and
+    // the HUD indicator).
+    public void setSlowActive(boolean slowActive) {
+        this.slowActive = slowActive;
+    }
+
+    // Sets whether the slow bubble is available (off cooldown, not active).
+    public void setSlowReady(boolean slowReady) {
+        this.slowReady = slowReady;
     }
 
     // Returns whether the game is over
@@ -154,16 +183,30 @@ class GamePanel extends JPanel {
                 && (System.nanoTime() / (64_000_000L) % 2L == 0L);
 
         for (Sprite s : sprites) {
-            if (s == playerSprite && skipPlayer) {
-                continue;
+            if (s == playerSprite) {
+                // While boosting, stream fading ghost copies behind the player to
+                // visualize the speed. Drawn first so the real player sits on top.
+                if (boostActive && playerSprite != null) {
+                    drawBoostAfterimage(g2);
+                }
+                if (skipPlayer) {
+                    continue;
+                }
             }
             s.draw(g2, s.getX(), s.getY(), getWidth(), getHeight());
+        }
+
+        // Draw the slow-bubble overlay in world space, on top of the sprites,
+        // so its radius visibly encloses the enemies it is slowing.
+        if (slowActive && playerSprite != null) {
+            drawSlowBubble(g2);
         }
 
         // --- HUD layer (screen space, not affected by camera scroll) ---
         g2.setTransform(new AffineTransform());
         drawHealthIndicator(g2);
         drawBoostIndicator(g2);
+        drawSlowIndicator(g2);
         if (gameOver) {
             drawGameOver(g2);
         }
@@ -244,6 +287,81 @@ class GamePanel extends JPanel {
 
         g2.setColor(accent);
         g2.drawString(label, margin + pad, margin + pad / 2 + fm.getAscent());
+    }
+
+    // Draws the light-blue slow bubble as a translucent filled circle with a
+    // brighter rim, centered on the player's visible body in world space. Its
+    // radius is SLOW_BUBBLE_RADIUS, matching the area where enemies are slowed.
+    private void drawSlowBubble(Graphics2D g2) {
+        // Center the bubble on the player's visible body, not the image box.
+        double cx = playerSprite.getX() + playerSprite.getWidth() / 2.0;
+        double cy = playerSprite.getY() + (playerSprite.getHeight()
+                - playerSprite.getBottomPadding()) / 2.0;
+        int r = SLOW_BUBBLE_RADIUS;
+
+        Composite oldComp = g2.getComposite();
+        // Soft translucent interior
+        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.18f));
+        g2.setColor(new Color(120, 200, 255));
+        g2.fillOval((int) (cx - r), (int) (cy - r), r * 2, r * 2);
+        // Brighter rim outlining the radius
+        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.85f));
+        g2.setColor(new Color(170, 225, 255));
+        g2.setStroke(new BasicStroke(3f));
+        g2.drawOval((int) (cx - r), (int) (cy - r), r * 2, r * 2);
+        g2.setComposite(oldComp);
+    }
+
+    // Draws the slow-bubble ability state in the top-left corner, stacked below
+    // the boost indicator. Active shows a blue "SLOW!" label; ready shows a
+    // green "[X] SLOW"; during cooldown a gray label shows.
+    private void drawSlowIndicator(Graphics2D g2) {
+        final int margin = 16;
+        final int pad = 8;
+        // Stack this pill beneath the boost pill (which sits at the same margin).
+        final int yOffset = 44;
+
+        g2.setFont(new Font("Arial", Font.BOLD, 20));
+        FontMetrics fm = g2.getFontMetrics();
+
+        String label;
+        Color accent;
+        if (slowActive) {
+            label = "\u2744 SLOW!";
+            accent = new Color(150, 215, 255);
+        } else if (slowReady) {
+            label = "[X] SLOW";
+            accent = new Color(90, 220, 120);
+        } else {
+            label = "[X] COOLDOWN";
+            accent = new Color(150, 150, 150);
+        }
+
+        int strWidth = fm.stringWidth(label);
+        int strHeight = fm.getHeight();
+        int top = margin + yOffset;
+
+        // Semi-transparent background pill for readability over any game art
+        g2.setColor(new Color(0, 0, 0, 140));
+        g2.fillRoundRect(margin, top, strWidth + pad * 2, strHeight + pad, 12, 12);
+
+        g2.setColor(accent);
+        g2.drawString(label, margin + pad, top + pad / 2 + fm.getAscent());
+    }
+
+    // Draws fading ghost copies of the player trailing behind it while the
+    // speed boost is active. The trail streams opposite the facing direction
+    // (the way the player is moving), with each successive ghost smaller and
+    // more transparent for a motion-blur afterimage effect.
+    private void drawBoostAfterimage(Graphics2D g2) {
+        // Ghosts lag behind the facing direction: trailing left when moving
+        // right, trailing right when moving left.
+        double dir = playerSprite.isFacingLeft() ? 1 : -1;
+        for (int i = 1; i <= BOOST_TRAIL_COUNT; i++) {
+            double alpha = BOOST_TRAIL_MAX_ALPHA * (1.0 - (double) i / (BOOST_TRAIL_COUNT + 1));
+            double offsetX = dir * BOOST_TRAIL_SPACING * i;
+            playerSprite.drawAfterimage(g2, alpha, offsetX, 0);
+        }
     }
 
     // Draws the player's health as a row of heart icons in the top-right corner.

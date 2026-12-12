@@ -115,3 +115,27 @@ Result:
 Verified by: Ran Main.java and pressed enter.
 
 Went wrong: The agent made it so the "press enter to start" prompt flashed really fast, which kinda hurt to look at.
+
+
+# Entry 8 - Twist, part 1
+Prompt(s):
+- "The player is going to have a special ability to speed up their character's speed by 1.5x. This activates when the player presses Z, lasts for 5 seconds, and has a 10 second cooldown."
+
+Result:
+- Accepted all diffs; added code to Main.java to make the player speed up when Z is pressed. Also went out of its way to add UI for it, which is nice.
+
+Verified by: Ran and tested Main.java, player sped up for 5 seconds when Z was pressed, and there was a 10 second cooldown before it could be activated again.
+
+Went wrong: Nothing
+
+
+# Entry 9 - Twist, part 2
+Prompt(s):
+- "The player is going to have an ability to slow all enemies in a bubble around their character down 0.5x speed. This is activated by pressing X, with a 5 second duration and a 10 second cooldown. There should be a visual indicator in the form of a light blue bubble around the player character, showing the radius of the ability."
+
+Result:
+- Accepted all diffs; add code to Main.java to have a bubble be created around the player that would slow down enemies when they are inside of it.
+
+Verified by: Ran and tested Main.java, same with last entry
+
+Went wrong: Bubble radius was quite small at first, so I manually edited the value to be bigger

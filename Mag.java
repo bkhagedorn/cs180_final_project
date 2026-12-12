@@ -125,9 +125,13 @@ class Mag implements Sprite {
      * Advances the mag one tick along its platform. When the visible body
      * reaches either edge of the platform, the mag flips direction (and
      * facing) and walks back the other way.
+     *
+     * speedMultiplier scales the walk distance this tick. The player's
+     * slow-bubble ability passes 0.5 to halve the mag's speed while it is
+     * inside the bubble; the normal case passes 1.0 for full speed.
      */
-    public void move() {
-        double nextX = this.x + WALK_SPEED * this.direction;
+    public void move(double speedMultiplier) {
+        double nextX = this.x + WALK_SPEED * speedMultiplier * this.direction;
 
         // Would the body cross a platform edge? If so, clamp to the edge and
         // turn around.

@@ -114,9 +114,13 @@ class Grunt implements Sprite {
      * Advances the grunt one tick to the left and returns its new x. The
      * game loop uses the return value to test whether the grunt has walked
      * past the left edge of the level and should be removed.
+     *
+     * speedMultiplier scales the walk distance this tick. The player's
+     * slow-bubble ability passes 0.5 to halve the grunt's speed while it is
+     * inside the bubble; the normal case passes 1.0 for full speed.
      */
-    public double move() {
-        this.x -= WALK_SPEED;
+    public double move(double speedMultiplier) {
+        this.x -= WALK_SPEED * speedMultiplier;
         return this.x;
     }
 
