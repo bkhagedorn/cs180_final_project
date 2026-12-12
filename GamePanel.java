@@ -22,6 +22,11 @@ class GamePanel extends JPanel {
     // player sprite blinks on screen for the duration.
     private boolean invincible = false;
 
+    // True while the speed-boost ability is active; the HUD shows a boost bar.
+    private boolean boostActive = false;
+    // True when the speed boost is available (not active, not on cooldown).
+    private boolean boostReady = true;
+
     // Horizontal camera offset in pixels. The world is drawn shifted left by
     // this amount so the player stays roughly centered as it moves right,
     // turning the panel into a side-scrolling viewport over a wider level.
@@ -34,6 +39,10 @@ class GamePanel extends JPanel {
     // Set to true once the player's health reaches 0; the HUD shows a game-over
     // overlay and the movement timer in Main stops advancing the player.
     private boolean gameOver = false;
+
+    // Set to true once the player presses Enter on the title screen. While
+    // false, the panel draws a title overlay and the world stays frozen.
+    private boolean started = false;
 
     public GamePanel(Color color) {
         sprites = new ArrayList<>();
@@ -98,9 +107,30 @@ class GamePanel extends JPanel {
         return this.invincible;
     }
 
+    // Sets whether the speed boost is currently active (drives the HUD bar).
+    public void setBoostActive(boolean boostActive) {
+        this.boostActive = boostActive;
+    }
+
+    // Sets whether the speed boost is available (off cooldown, not active).
+    public void setBoostReady(boolean boostReady) {
+        this.boostReady = boostReady;
+    }
+
     // Returns whether the game is over
     public boolean isGameOver() {
         return this.gameOver;
+    }
+
+    // Sets the started flag; while false a title screen is drawn and the
+    // world is not advanced.
+    public void setStarted(boolean started) {
+        this.started = started;
+    }
+
+    // Returns whether the game has started (Enter pressed on the title screen).
+    public boolean isStarted() {
+        return this.started;
     }
 
     // Method that loops through all sprites and draws them every time repaint is called by the timer
@@ -108,6 +138,12 @@ class GamePanel extends JPanel {
         // This super call is required!
         super.paintComponent(g);
         Graphics2D g2 = (Graphics2D) g;
+
+        // Before the game starts, draw only the title screen over the world.
+        if (!started) {
+            drawTitleScreen(g2);
+            return;
+        }
 
         // --- World layer (shifted by camera offset) ---
         g2.translate(-cameraX, 0);
@@ -127,9 +163,39 @@ class GamePanel extends JPanel {
         // --- HUD layer (screen space, not affected by camera scroll) ---
         g2.setTransform(new AffineTransform());
         drawHealthIndicator(g2);
+        drawBoostIndicator(g2);
         if (gameOver) {
             drawGameOver(g2);
         }
+    }
+
+    // Draws the title screen: a full-panel gradient backdrop, the game name
+    // "Spooter." centered, and a blinking "Press Enter to Start" prompt below.
+    private void drawTitleScreen(Graphics2D g2) {
+        int w = getWidth();
+        int h = getHeight();
+
+        GradientPaint bg = new GradientPaint(
+                0, 0, new Color(20, 24, 82), w, h, new Color(74, 20, 110));
+        g2.setPaint(bg);
+        g2.fillRect(0, 0, w, h);
+
+        // Game title, centered horizontally and slightly above vertical center.
+        g2.setColor(Color.WHITE);
+        g2.setFont(new Font("Arial", Font.BOLD, 72));
+        FontMetrics tfm = g2.getFontMetrics();
+        String title = "Spooter.";
+        int titleX = (w - tfm.stringWidth(title)) / 2;
+        int titleY = h / 2 - tfm.getDescent();
+        g2.drawString(title, titleX, titleY);
+
+        // Start prompt, centered below the title.
+        g2.setFont(new Font("Arial", Font.PLAIN, 28));
+        FontMetrics pfm = g2.getFontMetrics();
+        String prompt = "Press Enter to Start";
+        int promptX = (w - pfm.stringWidth(prompt)) / 2;
+        int promptY = titleY + pfm.getHeight() + 24;
+        g2.drawString(prompt, promptX, promptY);
     }
 
     // Draws a centered "GAME OVER" message over a dimmed backdrop.
@@ -144,6 +210,40 @@ class GamePanel extends JPanel {
         int x = (getWidth() - fm.stringWidth(msg)) / 2;
         int y = getHeight() / 2 + fm.getAscent() / 3;
         g2.drawString(msg, x, y);
+    }
+
+    // Draws the speed-boost ability state in the top-left corner. When the
+    // boost is active a bright yellow "BOOST!" label shows; when ready a
+    // green "[Z] BOOST" label shows; during cooldown a gray label shows.
+    private void drawBoostIndicator(Graphics2D g2) {
+        final int margin = 16;
+        final int pad = 8;
+
+        g2.setFont(new Font("Arial", Font.BOLD, 20));
+        FontMetrics fm = g2.getFontMetrics();
+
+        String label;
+        Color accent;
+        if (boostActive) {
+            label = "\u26A1 BOOST!";
+            accent = new Color(255, 210, 60);
+        } else if (boostReady) {
+            label = "[Z] BOOST";
+            accent = new Color(90, 220, 120);
+        } else {
+            label = "[Z] COOLDOWN";
+            accent = new Color(150, 150, 150);
+        }
+
+        int strWidth = fm.stringWidth(label);
+        int strHeight = fm.getHeight();
+
+        // Semi-transparent background pill for readability over any game art
+        g2.setColor(new Color(0, 0, 0, 140));
+        g2.fillRoundRect(margin, margin, strWidth + pad * 2, strHeight + pad, 12, 12);
+
+        g2.setColor(accent);
+        g2.drawString(label, margin + pad, margin + pad / 2 + fm.getAscent());
     }
 
     // Draws the player's health as a row of heart icons in the top-right corner.

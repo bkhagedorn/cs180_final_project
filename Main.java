@@ -64,6 +64,21 @@ public class Main {
     // Number of movement ticks the player stays invincible after a hit.
     private static final int INVINCIBILITY_TICKS = INVINCIBILITY_MS / MOVE_INTERVAL;
 
+    // Multiplier applied to the player's horizontal speed during a boost
+    private static final double SPEED_BOOST_MULTIPLIER = 1.5;
+
+    // How long (ms) the speed boost lasts once activated
+    private static final int SPEED_BOOST_DURATION_MS = 5000;
+
+    // Number of movement ticks the boost remains active
+    private static final int SPEED_BOOST_DURATION_TICKS = SPEED_BOOST_DURATION_MS / MOVE_INTERVAL;
+
+    // How long (ms) the player must wait after a boost ends before reusing it
+    private static final int SPEED_BOOST_COOLDOWN_MS = 10000;
+
+    // Number of movement ticks before the boost can be activated again
+    private static final int SPEED_BOOST_COOLDOWN_TICKS = SPEED_BOOST_COOLDOWN_MS / MOVE_INTERVAL;
+
     // Main method for the program
     public static void main(String[] args) {
         // Run the GUI
@@ -158,6 +173,18 @@ public class Main {
             // Stored in a one-element array so the inner classes can mutate it.
             final boolean[] spaceHeld = {false};
 
+            // Remaining ticks of the speed boost; while > 0 the player moves at
+            // SPEED_BOOST_MULTIPLIER. Decrement in the movement timer.
+            final int[] boostTicks = {0};
+
+            // Remaining ticks of the post-boost cooldown; while > 0 the boost
+            // cannot be reactivated. Decrement in the movement timer.
+            final int[] cooldownTicks = {0};
+
+            // Tracks whether the Z key is currently held so that only the
+            // initial press triggers a boost (auto-repeat is suppressed).
+            final boolean[] zHeld = {false};
+
             // Track which arrow keys are currently held down so movement is
             // continuous and not limited by the OS keyboard auto-repeat delay.
             java.util.Set<Integer> heldKeys = new java.util.HashSet<>();
@@ -167,6 +194,14 @@ public class Main {
                 @Override
                 public void keyPressed(KeyEvent e) {
                     int code = e.getKeyCode();
+                    // On the title screen, Enter starts the game and swallows the
+                    // key press so it isn't treated as gameplay input.
+                    if (!panel.isStarted()) {
+                        if (code == KeyEvent.VK_ENTER) {
+                            panel.setStarted(true);
+                        }
+                        return;
+                    }
                     if (panel.isGameOver()) {
                         return;
                     }
@@ -192,6 +227,16 @@ public class Main {
                                 BULLET_WIDTH, BULLET_HEIGHT, Color.ORANGE));
                         panel.addSprite(bullets.get(bullets.size() - 1));
                     }
+
+                    // Activate the speed boost on the Z key's initial press only,
+                    // but only when no boost is already active and the cooldown
+                    // has expired. Auto-repeat presses are suppressed by zHeld.
+                    if (code == KeyEvent.VK_Z && !zHeld[0]) {
+                        zHeld[0] = true;
+                        if (boostTicks[0] <= 0 && cooldownTicks[0] <= 0) {
+                            boostTicks[0] = SPEED_BOOST_DURATION_TICKS;
+                        }
+                    }
                 }
 
                 @Override
@@ -200,6 +245,10 @@ public class Main {
                     // Clear the flag so the next space press fires again.
                     if (e.getKeyCode() == KeyEvent.VK_SPACE) {
                         spaceHeld[0] = false;
+                    }
+                    // Clear the flag so the next Z press can activate again.
+                    if (e.getKeyCode() == KeyEvent.VK_Z) {
+                        zHeld[0] = false;
                     }
                 }
             });
@@ -214,8 +263,9 @@ public class Main {
             // movement is governed by velocity so the player accelerates downward and
             // can jump. This gives smooth, immediate motion while a key is held.
             new Timer(MOVE_INTERVAL, e -> {
-                // Once the game is over, stop advancing the world entirely.
-                if (panel.isGameOver()) {
+                // Before the game starts (title screen) or once it's over, stop
+                // advancing the world entirely.
+                if (!panel.isStarted() || panel.isGameOver()) {
                     return;
                 }
 
@@ -225,6 +275,21 @@ public class Main {
                     invincibleTicks[0]--;
                 }
                 panel.setInvincible(invincibleTicks[0] > 0);
+
+                // Speed-boost lifecycle: count down the active boost. When the
+                // boost expires, start the cooldown. When the cooldown expires
+                // the boost can be activated again. Push the state to the panel
+                // so its HUD indicator stays in sync.
+                if (boostTicks[0] > 0) {
+                    boostTicks[0]--;
+                    if (boostTicks[0] == 0) {
+                        cooldownTicks[0] = SPEED_BOOST_COOLDOWN_TICKS;
+                    }
+                } else if (cooldownTicks[0] > 0) {
+                    cooldownTicks[0]--;
+                }
+                panel.setBoostActive(boostTicks[0] > 0);
+                panel.setBoostReady(boostTicks[0] <= 0 && cooldownTicks[0] <= 0);
 
                 // Bullet lifecycle: advance each bullet one tick, and remove any
                 // that have traveled past the level's horizontal bounds. Iterate
@@ -238,13 +303,18 @@ public class Main {
                     }
                 }
 
+                // While the boost is active, the player's horizontal step size
+                // is multiplied so movement is faster during the window.
+                double moveStep = boostTicks[0] > 0
+                        ? MOVE_STEP * SPEED_BOOST_MULTIPLIER : MOVE_STEP;
+
                 if (heldKeys.contains(KeyEvent.VK_LEFT)) {
-                    player.setX(player.getX() - MOVE_STEP);
+                    player.setX(player.getX() - moveStep);
                     // Facing follows the last horizontal movement key pressed
                     player.setFacingLeft(true);
                 }
                 if (heldKeys.contains(KeyEvent.VK_RIGHT)) {
-                    player.setX(player.getX() + MOVE_STEP);
+                    player.setX(player.getX() + moveStep);
                     player.setFacingLeft(false);
                 }
 

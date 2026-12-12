@@ -74,12 +74,24 @@ Prompt(s):
 Result:
 - ACCEPTED all diffs; agent added a new class for the bullets and wired it to the GUI in Main.java.
 
-Verified by: Ran and tested Main,java, the player would shoot a single bullet when the space key is pressed, with no more being shot if the key was held down. The bullet correctly shot the direction the player was facing.
+Verified by: Ran and tested Main.java, the player would shoot a single bullet when the space key is pressed, with no more being shot if the key was held down. The bullet correctly shot the direction the player was facing.
 
 Went wrong: The bullet fired slightly away and upwards from the gun on the player sprite, which is fair since I'm not sure the agent can analyze images (?). I manually edited the code to make it seem more like the bullets were coming out of the barrel of the gun on the player sprite.
 
 
-# Entry 5 - Enemies
+# Entry 5 - Health
+Prompt(s):
+- "While there are no enemies as of this moment, the player will be able to get hit three times before the lose the game. Add an indicator in the top right corner to show the players health."
+
+Result:
+- REJECT first diff; it tried to add health to PixelSprite.java, but I felt it would be more appropriate in Main.java. ACCEPTED the rest of the diffs; added an indicator for health
+
+Verified by: Ran Main.java
+
+Went wrong: Other than the first diff, nothing
+
+
+# Entry 6 - Enemies
 Prompt(s):
 - "The first enemy I want to add to my game is a enemy that simply spawns from the right side of the screen and moves towards the left. The enemy reduces the player's health by one when the two touch. Its sprite is "grunt.png," which is a two frame spritesheet of its walk cycle."
 - "There will also be a second enemy. This enemy occasionally spawns off screen, only on platforms. It walks to the edge of the platform before flipping around and going back the other direction. It also takes three shots to defeat, unlike the grunts. Its sprite is "mag.png," which is a two frame spritesheet of its walkcycle."
@@ -91,3 +103,15 @@ Result:
 Verified by: Ran and tested Main.java, grunts would occasionally spawn from the right side of the screen and were defeated with a single bullet, and also hurt the player when they touched. Same with the mag enemies that only spawn on platforms.
 
 Went wrong: I forgot to specify that the enemies would be defeated with bullets, so there was no way to defeat them at first.
+
+
+# Entry 7 - Title screen
+Prompt(s):
+- "Add a title screen with the game's name in the middle, "Spooter." Include a prompt saying to press enter to start the game."
+
+Result: 
+- ACCEPTED all diffs; add code to Main.java to not start the game until after enter has been pressed on the title screen.
+
+Verified by: Ran Main.java and pressed enter.
+
+Went wrong: The agent made it so the "press enter to start" prompt flashed really fast, which kinda hurt to look at.
