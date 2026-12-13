@@ -355,32 +355,71 @@ class GamePanel extends JPanel {
     }
 
     // Draws the title screen: a full-panel gradient backdrop, the game name
-    // "Spooter." centered, and a blinking "Press Enter to Start" prompt below.
+    // "Spooter.", the goal of the game (reaching the end of stage 3), a list of
+    // the player's controls, and a "Press Enter to Start" prompt near the bottom.
     private void drawTitleScreen(Graphics2D g2) {
         int w = getWidth();
         int h = getHeight();
+        int cx = w / 2;
 
         GradientPaint bg = new GradientPaint(
                 0, 0, new Color(20, 24, 82), w, h, new Color(74, 20, 110));
         g2.setPaint(bg);
         g2.fillRect(0, 0, w, h);
 
-        // Game title, centered horizontally and slightly above vertical center.
+        // Game title, centered horizontally near the top of the screen.
         g2.setColor(Color.WHITE);
-        g2.setFont(new Font("Arial", Font.BOLD, 72));
+        g2.setFont(new Font("Arial", Font.BOLD, 64));
         FontMetrics tfm = g2.getFontMetrics();
-        String title = "Spooter.";
-        int titleX = (w - tfm.stringWidth(title)) / 2;
-        int titleY = h / 2 - tfm.getDescent();
-        g2.drawString(title, titleX, titleY);
+        int titleY = 60 + tfm.getAscent();
+        drawCenteredText(g2, "Spooter.", cx, titleY);
 
-        // Start prompt, centered below the title.
-        g2.setFont(new Font("Arial", Font.PLAIN, 28));
-        FontMetrics pfm = g2.getFontMetrics();
-        String prompt = "Press Enter to Start";
-        int promptX = (w - pfm.stringWidth(prompt)) / 2;
-        int promptY = titleY + pfm.getHeight() + 24;
-        g2.drawString(prompt, promptX, promptY);
+        // Goal of the game, highlighted just beneath the title.
+        g2.setFont(new Font("Arial", Font.BOLD, 24));
+        FontMetrics gfm = g2.getFontMetrics();
+        int goalY = titleY + gfm.getHeight() + 8;
+        g2.setColor(new Color(255, 220, 120));
+        drawCenteredText(g2, "Goal: Reach the end of Stage 3 to win!", cx, goalY);
+
+        // Controls header.
+        g2.setFont(new Font("Arial", Font.BOLD, 22));
+        FontMetrics chfm = g2.getFontMetrics();
+        int headerY = goalY + chfm.getHeight() + 18;
+        g2.setColor(Color.WHITE);
+        drawCenteredText(g2, "Controls", cx, headerY);
+
+        // Control lines, listed as a centered block. Mirrors the key bindings
+        // wired up in Main's KeyListener.
+        String[] lines = {
+            "\u2190 / \u2192   Move",
+            "\u2191   Jump",
+            "Space   Shoot",
+            "Z   Speed Boost",
+            "X   Slow Bubble",
+            "C   Time Stop (charge by defeating 15 enemies)",
+            "R   Restart (after Game Over or Victory)",
+        };
+        g2.setFont(new Font("Arial", Font.PLAIN, 20));
+        FontMetrics lfm = g2.getFontMetrics();
+        int lineY = headerY + lfm.getHeight() + 6;
+        g2.setColor(new Color(220, 220, 230));
+        for (String line : lines) {
+            drawCenteredText(g2, line, cx, lineY);
+            lineY += lfm.getHeight();
+        }
+
+        // Start prompt, centered near the bottom of the screen.
+        g2.setFont(new Font("Arial", Font.BOLD, 28));
+        g2.setColor(Color.WHITE);
+        drawCenteredText(g2, "Press Enter to Start", cx, h - 40);
+    }
+
+    // Draws a single line of text horizontally centered on centerX, using the
+    // caller's current font/color, with baselineY as the text baseline.
+    private void drawCenteredText(Graphics2D g2, String text, int centerX, int baselineY) {
+        FontMetrics fm = g2.getFontMetrics();
+        int x = centerX - fm.stringWidth(text) / 2;
+        g2.drawString(text, x, baselineY);
     }
 
     // Draws a centered "GAME OVER" message over a dimmed backdrop.

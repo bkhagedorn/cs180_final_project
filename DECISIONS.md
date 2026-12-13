@@ -9,7 +9,7 @@ The extra feature for this game is the player's ability to control time (slowing
 - Step 1: Player movement - test
 - Step 2: Gravity - test
 - Step 3: Stage geometry - eyes + test
-- Step 4: Player shooting - eyes + test
+- Step 4: Player shooting - eyes + tes 
 - Step 5: Health - eyes + run
 - Step 6: Enemies - eyes + test
 - Step 7: Title, lose, victory screen - eyes + test
@@ -19,7 +19,24 @@ The extra feature for this game is the player's ability to control time (slowing
 
 
 ## Tour
-todo
+
+# Screens and flow
+- Title screen: First thing you see after running Main.java
+- A way to win/lose: You win by reaching the final doorway in stage 3, and lose by having your health reduced to 0
+- Restarting: Pressing R on the victory or game over screen restarts the game
+- Status: Cooldowns on special abilities in top left corner, timer in top middle, and health in top right corner
+
+
+# The world
+- Player character: Player controls a character that can move left and right, jump, and shoot their gun.
+- Two different hazards: There are two different enemies; Grunts spawn starting from stage 1, while Mags spawn starting from stage 2
+- Three different kinds of things that affect play: There are platforms that the player can stand on (that can occasionally contain Mags on stages 2 and 3), spikes that hurt the player on stage 3, and an exit door which the player is trying to get to
+- At least three stages: There are 3 stages in the game, each containing more hazards than the last. Press Q to skip stages
+
+
+# Art and animation
+- Everything has its own picture: The player character and the enemies are png spritesheets, while everything else is drawn using Graphics2D
+- Animations: The player character and the enemies all are animated with two-frame walk cycles
 
 
 ## Entries
@@ -150,4 +167,4 @@ Result:
 
 Verified by: Rand and tested Main.java, defeated 15 enemies and pressed C, all enemies couldn't move
 
-Went wrong: The bullets also stopped at first, which isn't something I originally intended. Also, the charge wouldn't go up past the first use.
+Went wrong: The bullets also stopped at first, which isn't something I originally intended.
